@@ -121,6 +121,11 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
   const [updateInfo, setUpdateInfo] = useState<AppUpdateInfo | null>(null);
   const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
 
+  // Code Organization state
+  const [orgConfig, setOrgConfig] = useState<{ enabled: boolean; structure: 'feature-folders' | 'flat' | 'custom'; setupCompleted: boolean; setupCompletedAt?: string } | null>(null);
+  const [pendingStructure, setPendingStructure] = useState<'feature-folders' | 'flat' | 'custom' | null>(null);
+  const [showWarning, setShowWarning] = useState(false);
+
   // Derive unique repos from reported sessions
   const reportedSessions = useAgentStore((s) => s.reportedSessions);
   const selectedSessionId = useAgentStore((s) => s.selectedSessionId);
@@ -168,6 +173,18 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
       window.api.update?.onDownloaded?.((info) => setUpdateInfo(info)),
       window.api.update?.onError?.((info) => { setUpdateInfo(info); setIsCheckingUpdate(false); }),
     ];
+
+    // Load organization config
+    const loadOrgConfig = async () => {
+      const path = selectedRepoPath || '';
+      const result = await window.api.contractRegistry?.getOrganizationConfig?.(path);
+      if (result?.success && result.data) {
+        setOrgConfig(result.data);
+        setPendingStructure(result.data.structure);
+      }
+    };
+    loadOrgConfig();
+
     return () => { unsubs.forEach((fn) => fn?.()); };
   }, []);
 
@@ -240,6 +257,23 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
     }
   };
 
+  const handleStructureChange = (newStructure: 'feature-folders' | 'flat') => {
+    setPendingStructure(newStructure);
+    // Show warning when switching from feature-folders to flat
+    if (orgConfig?.structure === 'feature-folders' && newStructure === 'flat') {
+      setShowWarning(true);
+    }
+  };
+
+  const handleConfirmStructureChange = () => {
+    setShowWarning(false);
+  };
+
+  const handleCancelStructureChange = () => {
+    setShowWarning(false);
+    setPendingStructure(orgConfig?.structure ?? 'feature-folders');
+  };
+
   const handleSaveGeneral = async () => {
     if (!config) return;
     setIsSaving(true);
@@ -250,6 +284,17 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
       await window.api.config.set('defaultAgentType', config.defaultAgentType);
       await window.api.config.set('autoWatch', config.autoWatch);
       await window.api.config.set('autoPush', config.autoPush);
+
+      // Save organization config if structure changed
+      if (orgConfig && pendingStructure && pendingStructure !== orgConfig.structure) {
+        const path = selectedRepoPath || '';
+        await window.api.contractRegistry.setOrganizationConfig(path, {
+          ...orgConfig,
+          structure: pendingStructure,
+        });
+        setOrgConfig({ ...orgConfig, structure: pendingStructure });
+      }
+
       setMessage({ type: 'success', text: 'Settings saved successfully' });
     } catch {
       setMessage({ type: 'error', text: 'Failed to save settings' });
@@ -723,9 +768,39 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
                 </label>
               </div>
 
+              {/* Code Organization */}
+              <div className="mt-4">
+                <h3 className="text-sm font-medium text-gray-200 mb-3">Code Organization</h3>
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm text-gray-400">Current structure</span>
+                    <span className="text-sm font-medium text-gray-200">
+                      {orgConfig?.structure === 'feature-folders' ? 'Feature-based' : 'Flat'}
+                    </span>
+                  </div>
+                  <div>
+                    <label className="label mb-1">Structure</label>
+                    <select
+                      value={pendingStructure ?? orgConfig?.structure ?? 'feature-folders'}
+                      onChange={(e) => handleStructureChange(e.target.value as 'feature-folders' | 'flat')}
+                      className="select"
+                      aria-label="Code Organization"
+                    >
+                      <option value="feature-folders">Feature folders</option>
+                      <option value="flat">Flat layout</option>
+                    </select>
+                    <p className="text-xs text-gray-500 mt-1">
+                      {pendingStructure === 'feature-folders' 
+                        ? 'Organize code in feature-based folders' 
+                        : 'Use a flat structure without feature folders'}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
               <button
                 onClick={handleSaveGeneral}
-                className="btn-primary w-full"
+                className="btn-primary w-full mt-4"
                 disabled={isSaving}
               >
                 {isSaving ? 'Saving...' : 'Save Settings'}
@@ -1540,6 +1615,33 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
                 </button>
               </div>
             </>
+          )}
+
+          {/* Warning confirmation dialog */}
+          {showWarning && (
+            <div className="fixed inset-0 bg-black/50 backdrop-blur-[1px] flex items-center justify-center z-50">
+              <div className="bg-white rounded-[14px] p-4 max-w-sm w-[90%] shadow-xl">
+                <h3 className="text-base font-semibold text-gray-900 mb-2">Confirm Structure Change</h3>
+                <p className="text-sm text-gray-600 mb-4">
+                  Changing from feature-based to flat structure will reorganize your repository. 
+                  This action cannot be undone without manual intervention. Continue?
+                </p>
+                <div className="flex gap-2">
+                  <button
+                    onClick={handleCancelStructureChange}
+                    className="flex-1 py-2 px-4 rounded-lg bg-gray-200 hover:bg-gray-300 text-gray-800 text-sm font-medium transition-colors"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    onClick={handleConfirmStructureChange}
+                    className="flex-1 py-2 px-4 rounded-lg bg-accent hover:bg-accent/80 text-white text-sm font-medium transition-colors"
+                  >
+                    Continue
+                  </button>
+                </div>
+              </div>
+            </div>
           )}
 
           {/* Message */}
