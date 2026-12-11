@@ -792,7 +792,6 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
                           <button
                             onClick={() => {
                               setShowWarning(false);
-                              // Don't change the structure - keep feature-folders
                             }}
                             className="px-2 py-1 text-xs rounded bg-gray-500 hover:bg-gray-600 text-white transition-colors"
                           >
