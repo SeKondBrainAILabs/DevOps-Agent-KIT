@@ -116,6 +116,11 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
   const [versionError, setVersionError] = useState<string>('');
   const [versionSettings, setVersionSettings] = useState<RepoVersionSettings>({ autoVersionBump: true });
   const [isBumping, setIsBumping] = useState(false);
+  
+  // Organization config state
+  const [orgConfig, setOrgConfig] = useState<{ enabled: boolean; structure: 'feature-folders' | 'flat' | 'custom'; setupCompleted: boolean } | null>(null);
+  const [orgStructure, setOrgStructure] = useState<'feature-folders' | 'flat' | 'custom'>('feature-folders');
+  const [showWarning, setShowWarning] = useState(false);
 
   // Auto-update state
   const [updateInfo, setUpdateInfo] = useState<AppUpdateInfo | null>(null);
@@ -211,6 +216,22 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
         setVersionSettings(result.data);
       }
     });
+    
+    // Load organization config
+    window.api.contractRegistry.getOrganizationConfig(selectedRepoPath).then((result) => {
+      if (result.success && result.data) {
+        setOrgConfig(result.data);
+        setOrgStructure(result.data.structure);
+      } else if (result.success && !result.data) {
+        // If no org config exists yet, initialize with default
+        setOrgConfig({
+          enabled: true,
+          structure: 'feature-folders',
+          setupCompleted: true
+        });
+        setOrgStructure('feature-folders');
+      }
+    });
   }, [selectedRepoPath]);
 
   const handleBump = async (component: 'major' | 'minor' | 'patch') => {
@@ -250,6 +271,15 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
       await window.api.config.set('defaultAgentType', config.defaultAgentType);
       await window.api.config.set('autoWatch', config.autoWatch);
       await window.api.config.set('autoPush', config.autoPush);
+      
+      // Save organization config if it exists and structure has changed
+      if (selectedRepoPath && orgConfig) {
+        await window.api.contractRegistry.setOrganizationConfig(selectedRepoPath, {
+          ...orgConfig,
+          structure: orgStructure,
+        });
+      }
+      
       setMessage({ type: 'success', text: 'Settings saved successfully' });
     } catch {
       setMessage({ type: 'error', text: 'Failed to save settings' });
@@ -721,6 +751,67 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
                   />
                   <span className="text-gray-300">Auto-push after commits</span>
                 </label>
+              </div>
+
+              {/* Code Organization */}
+              <div className="space-y-2">
+                <label className="label">Code Organization</label>
+                <div className="flex items-center gap-2">
+                  <select
+                    value={orgStructure}
+                    onChange={(e) => {
+                      const newStructure = e.target.value as 'feature-folders' | 'flat' | 'custom';
+                      setOrgStructure(newStructure);
+                      
+                      // Show warning when switching from feature-folders to flat
+                      if (orgStructure === 'feature-folders' && newStructure === 'flat') {
+                        setShowWarning(true);
+                      }
+                    }}
+                    className="select flex-1"
+                    aria-label="Code organization structure"
+                  >
+                    <option value="feature-folders">Feature-based</option>
+                    <option value="flat">Flat</option>
+                    <option value="custom">Custom</option>
+                  </select>
+                </div>
+                {showWarning && (
+                  <div className="mt-2 p-3 bg-yellow-500/10 border border-yellow-500/30 rounded-lg">
+                    <div className="flex items-start gap-2">
+                      <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 text-yellow-400 flex-shrink-0" viewBox="0 0 20 20" fill="currentColor">
+                        <path fillRule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.334-1.74 2.334H4.165c-1.527 0-2.49-.999-1.74-2.334l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-7 4a1 1 0 012 0v1a1 1 0 11-2 0v-1z" clipRule="evenodd" />
+                      </svg>
+                        <div className="text-sm text-yellow-400">
+                          <div className="font-medium">Confirm structure change</div>
+                          <div className="mt-1">
+                            Switching to Flat structure will affect how files are organized in this repository. 
+                            Are you sure you want to proceed?
+                          </div>
+                        <div className="flex gap-2 mt-2">
+                          <button
+                            onClick={() => {
+                              setShowWarning(false);
+                              // Don't change the structure - keep feature-folders
+                            }}
+                            className="px-2 py-1 text-xs rounded bg-gray-500 hover:bg-gray-600 text-white transition-colors"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            onClick={() => {
+                              setShowWarning(false);
+                              setOrgStructure('flat');
+                            }}
+                            className="px-2 py-1 text-xs rounded bg-yellow-500 hover:bg-yellow-600 text-white transition-colors"
+                          >
+                            Continue
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
 
               <button
