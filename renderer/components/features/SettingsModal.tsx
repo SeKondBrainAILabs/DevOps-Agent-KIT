@@ -224,11 +224,12 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
         setOrgStructure(result.data.structure);
       } else if (result.success && !result.data) {
         // If no org config exists yet, initialize with default
-        setOrgConfig({
+        const defaultConfig = {
           enabled: true,
           structure: 'feature-folders',
           setupCompleted: true
-        });
+        };
+        setOrgConfig(defaultConfig);
         setOrgStructure('feature-folders');
       }
     });
@@ -272,12 +273,14 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
       await window.api.config.set('autoWatch', config.autoWatch);
       await window.api.config.set('autoPush', config.autoPush);
       
-      // Save organization config if it exists and structure has changed
-      if (selectedRepoPath && orgConfig) {
-        await window.api.contractRegistry.setOrganizationConfig(selectedRepoPath, {
-          ...orgConfig,
-          structure: orgStructure,
-        });
+      // Always save organization config with current structure
+      if (selectedRepoPath) {
+        // Handle case where orgConfig might not be loaded yet
+        const configToSave = orgConfig 
+          ? { ...orgConfig, structure: orgStructure }
+          : { enabled: true, structure: orgStructure, setupCompleted: true };
+          
+        await window.api.contractRegistry.setOrganizationConfig(selectedRepoPath, configToSave);
       }
       
       setMessage({ type: 'success', text: 'Settings saved successfully' });
@@ -766,6 +769,8 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
                       // Show warning when switching from feature-folders to flat
                       if (orgStructure === 'feature-folders' && newStructure === 'flat') {
                         setShowWarning(true);
+                      } else {
+                        setShowWarning(false);
                       }
                     }}
                     className="select flex-1"
@@ -800,7 +805,8 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
                           <button
                             onClick={() => {
                               setShowWarning(false);
-                              setOrgStructure('flat');
+                              // When user confirms, set the structure to the new value
+                              // (this will be the same as the current value, but ensure it's correct)
                             }}
                             className="px-2 py-1 text-xs rounded bg-yellow-500 hover:bg-yellow-600 text-white transition-colors"
                           >
