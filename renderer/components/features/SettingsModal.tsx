@@ -48,12 +48,16 @@ type Tab = 'general' | 'credentials' | 'maintenance' | 'mcp' | 'debug';
 
 export function SettingsModal({ onClose }: SettingsModalProps): React.ReactElement {
   const [activeTab, setActiveTab] = useState<Tab>('general');
-  const [config, setConfig] = useState<AppConfig | null>({
+  const [config, setConfig] = useState<AppConfig | null>(() => ({
     theme: 'dark',
     defaultAgentType: 'claude',
+    recentProjects: [],
     autoWatch: false,
     autoPush: false,
-  });
+    onboardingCompleted: false,
+    telemetryOptIn: false,
+    defaultLandingView: 'last-visited',
+  }));
   const [groqApiKey, setGroqApiKey] = useState('');
   const [hasGroqKey, setHasGroqKey] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -273,25 +277,31 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
     if (orgConfig?.structure === 'feature-folders' && newStructure === 'flat') {
       setPendingStructure(newStructure);
       setShowWarning(true);
-    } else {
-      // No warning needed, apply directly
-      setOrgConfig(orgConfig ? { ...orgConfig, structure: newStructure as 'feature-folders' | 'flat' | 'custom' } : null);
+    } else if (orgConfig) {
+      // No warning needed, apply directly to state
+      const updatedConfig = { ...orgConfig, structure: newStructure as 'feature-folders' | 'flat' | 'custom' };
+      setOrgConfig(updatedConfig);
+      // Save immediately when no warning is needed
+      const repoPath = selectedRepoPath || 'default-repo-path';
+      window.api.contractRegistry?.setOrganizationConfig?.(repoPath, updatedConfig);
     }
   };
 
   const handleWarningConfirm = async () => {
     setShowWarning(false);
     const repoPath = selectedRepoPath || 'default-repo-path';
+    // Update the local state and save immediately
     if (pendingStructure && orgConfig) {
-      const newConfig = { ...orgConfig, structure: pendingStructure as 'feature-folders' | 'flat' | 'custom' };
-      setOrgConfig(newConfig);
+      const updatedConfig = { ...orgConfig, structure: pendingStructure as 'feature-folders' | 'flat' | 'custom' };
+      setOrgConfig(updatedConfig);
       try {
-        await window.api.contractRegistry?.setOrganizationConfig?.(repoPath, newConfig);
+        await window.api.contractRegistry?.setOrganizationConfig?.(repoPath, updatedConfig);
         setMessage({ type: 'success', text: 'Code organization preference saved' });
       } catch {
         setMessage({ type: 'error', text: 'Failed to save code organization preference' });
       }
     }
+    setPendingStructure(null);
   };
 
   const handleWarningCancel = () => {
@@ -1680,10 +1690,10 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
               </div>
               <div className="flex-1">
                 <h3 className="text-lg font-semibold text-gray-100 mb-2">Warning</h3>
-                <p className="text-sm text-gray-400 mb-4">
-                  Changing from Feature-based to Flat structure will remove existing feature folders. 
-                  This action cannot be undone. Are you sure you want to proceed?
-                </p>
+                 <p className="text-sm text-gray-400 mb-4">
+                   This structure change will remove existing feature folders. 
+                   This action cannot be undone. Are you sure you want to proceed?
+                 </p>
                 <div className="flex gap-2 justify-end">
                   <button
                     onClick={handleWarningCancel}
