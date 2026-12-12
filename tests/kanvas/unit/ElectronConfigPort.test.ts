@@ -5,7 +5,7 @@
 import { resolveKanvasPortConfig } from '../../../shared/kanvas-port-config';
 
 describe('electron.vite.config.ts port resolution', () => {
-  const configPath = '../../electron.vite.config'; // relative to this test file
+  const configPath = '../../../electron.vite.config.ts'; // relative to this test file
   afterEach(() => {
     delete process.env.KANVAS_PORT;
     delete process.env.KANVAS_PORT_RANGE;
