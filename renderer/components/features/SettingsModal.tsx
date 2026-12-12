@@ -117,6 +117,16 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
   const [versionSettings, setVersionSettings] = useState<RepoVersionSettings>({ autoVersionBump: true });
   const [isBumping, setIsBumping] = useState(false);
 
+  // Organization config state
+  const [organizationConfig, setOrganizationConfig] = useState<{
+    enabled: boolean;
+    structure: 'feature-folders' | 'flat' | 'custom';
+    setupCompleted: boolean;
+    setupCompletedAt?: string;
+  } | null>(null);
+  const [isSavingOrgConfig, setIsSavingOrgConfig] = useState(false);
+  const [showFlatWarning, setShowFlatWarning] = useState(false);
+
   // Auto-update state
   const [updateInfo, setUpdateInfo] = useState<AppUpdateInfo | null>(null);
   const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
@@ -211,6 +221,13 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
         setVersionSettings(result.data);
       }
     });
+    
+    // Load organization config
+    window.api.contractRegistry?.getOrganizationConfig(selectedRepoPath).then((result) => {
+      if (result.success && result.data) {
+        setOrganizationConfig(result.data);
+      }
+    });
   }, [selectedRepoPath]);
 
   const handleBump = async (component: 'major' | 'minor' | 'patch') => {
@@ -250,6 +267,11 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
       await window.api.config.set('defaultAgentType', config.defaultAgentType);
       await window.api.config.set('autoWatch', config.autoWatch);
       await window.api.config.set('autoPush', config.autoPush);
+      
+      // Save organization config if it exists
+      if (organizationConfig && selectedRepoPath) {
+        await window.api.contractRegistry?.setOrganizationConfig(selectedRepoPath, organizationConfig);
+      }
       setMessage({ type: 'success', text: 'Settings saved successfully' });
     } catch {
       setMessage({ type: 'error', text: 'Failed to save settings' });
@@ -665,6 +687,77 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
                     </div>
                   )}
                 </div>
+              </div>
+
+              {/* Code Organization */}
+              <div className="bg-surface-secondary rounded-[14px] border border-[rgba(0,0,0,0.10)] p-3 space-y-3">
+                <div className="text-xs text-gray-500 uppercase tracking-wide">Code Organization</div>
+                
+                <div className="flex items-center justify-between">
+                  <div>
+                    <div className="text-sm text-text-primary">Repository Code Structure</div>
+                    <div className="text-xs text-gray-500">
+                      Current: <span className="font-mono">{organizationConfig?.structure === 'feature-folders' ? 'Feature-based' : organizationConfig?.structure === 'flat' ? 'Flat' : 'Custom'}</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <select
+                    id="code-org-select"
+                    value={organizationConfig?.structure || 'feature-folders'}
+                    onChange={(e) => {
+                      const newStructure = e.target.value as 'feature-folders' | 'flat' | 'custom';
+                      // If changing from feature-folders to flat, show warning
+                      if (organizationConfig?.structure === 'feature-folders' && newStructure === 'flat') {
+                        setShowFlatWarning(true);
+                      } else {
+                        // Update the state immediately when not changing to flat
+                        setOrganizationConfig({
+                          ...organizationConfig || { enabled: true, structure: 'feature-folders', setupCompleted: true },
+                          structure: newStructure
+                        });
+                      }
+                    }}
+                    className="select flex-1"
+                  >
+                    <option value="feature-folders">Feature-based</option>
+                    <option value="flat">Flat</option>
+                    <option value="custom">Custom</option>
+                  </select>
+                </div>
+
+                {/* Warning dialog for flat structure change */}
+                {showFlatWarning && (
+                  <div className="mt-2 p-3 bg-yellow-500/10 border border-yellow-500/30 rounded-lg text-sm">
+                    <div className="font-medium text-yellow-500 mb-1">Warning: Changing to Flat Structure</div>
+                    <div className="text-gray-200 text-xs mb-2">
+                      Switching to flat structure will move all existing feature folders to the root directory.
+                      Existing feature folders will be moved to the root and renamed to match the flat structure.
+                    </div>
+                    <div className="flex gap-2">
+                      <button
+                        onClick={() => setShowFlatWarning(false)}
+                        className="px-3 py-1.5 text-xs rounded bg-surface-tertiary hover:bg-surface-tertiary/80 border border-[rgba(0,0,0,0.15)]"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        onClick={() => {
+                          setShowFlatWarning(false);
+                          // Apply the change when continuing
+                          setOrganizationConfig({
+                            ...organizationConfig || { enabled: true, structure: 'feature-folders', setupCompleted: true },
+                            structure: 'flat'
+                          });
+                        }}
+                        className="px-3 py-1.5 text-xs rounded bg-yellow-500 hover:bg-yellow-500/80"
+                      >
+                        Continue
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Theme */}
