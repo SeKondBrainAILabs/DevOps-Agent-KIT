@@ -17,18 +17,10 @@ export function resolveKanvasPortConfig() {
   const DEFAULT_RANGE_START = 5173;
   const DEFAULT_RANGE_END = 5183;
 
-  // Parse KANVAS_PORT if set
-  let preferredPort = DEFAULT_PORT;
-  if (process.env.KANVAS_PORT) {
-    const port = parseInt(process.env.KANVAS_PORT, 10);
-    if (!isNaN(port)) {
-      preferredPort = port;
-    }
-  }
-
   // Parse KANVAS_PORT_RANGE if set
   let rangeStart = DEFAULT_RANGE_START;
   let rangeEnd = DEFAULT_RANGE_END;
+  let rangeIsValid = false;
   
   if (process.env.KANVAS_PORT_RANGE) {
     const rangeMatch = process.env.KANVAS_PORT_RANGE.match(/^(\d+)-(\d+)$/);
@@ -40,10 +32,29 @@ export function resolveKanvasPortConfig() {
       if (!isNaN(start) && !isNaN(end) && start <= end) {
         rangeStart = start;
         rangeEnd = end;
+        rangeIsValid = true;
       }
       // Otherwise fall back to defaults
     }
     // Otherwise fall back to defaults
+  }
+
+  // Parse KANVAS_PORT if set
+  let preferredPort = DEFAULT_PORT;
+  if (process.env.KANVAS_PORT) {
+    const port = parseInt(process.env.KANVAS_PORT, 10);
+    if (!isNaN(port)) {
+      preferredPort = port;
+      
+      // If KANVAS_PORT_RANGE is valid, constrain the preferred port to the range
+      if (rangeIsValid) {
+        if (preferredPort < rangeStart) {
+          preferredPort = rangeStart;
+        } else if (preferredPort > rangeEnd) {
+          preferredPort = rangeEnd;
+        }
+      }
+    }
   }
 
   return {
