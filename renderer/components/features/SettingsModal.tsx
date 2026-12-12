@@ -693,18 +693,17 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
               <div className="bg-surface-secondary rounded-[14px] border border-[rgba(0,0,0,0.10)] p-3 space-y-3">
                 <div className="text-xs text-gray-500 uppercase tracking-wide">Code Organization</div>
                 
-                <div className="flex items-center justify-between">
-                  <div>
-                    <div className="text-sm text-text-primary">Repository Code Structure</div>
-                    <div className="text-xs text-gray-500">
-                      Current: <span className="font-mono">{organizationConfig?.structure === 'feature-folders' ? 'Feature-based' : organizationConfig?.structure === 'flat' ? 'Flat' : 'Custom'}</span>
-                    </div>
+                <div>
+                  <div className="text-sm text-text-primary">Repository Code Structure</div>
+                  <div className="text-xs text-gray-500 mt-1">
+                    Current Structure: <span className="font-mono">{organizationConfig?.structure === 'feature-folders' ? 'Feature-based' : organizationConfig?.structure === 'flat' ? 'Flat' : 'Custom'}</span>
                   </div>
                 </div>
 
                 <div className="flex items-center gap-2">
                   <select
                     id="code-org-select"
+                    data-testid="code-org-select"
                     aria-label="Code organization structure selector"
                     value={organizationConfig?.structure || 'feature-folders'}
                     onChange={(e) => {
@@ -731,19 +730,21 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
                 {/* Warning dialog for flat structure change */}
                 {showFlatWarning && (
                   <div className="mt-2 p-3 bg-yellow-500/10 border border-yellow-500/30 rounded-lg text-sm">
-                    <div className="font-medium text-yellow-500 mb-1">Warning: Changing to Flat Structure</div>
-                    <div className="text-gray-200 text-xs mb-2">
+                    <div className="font-medium text-yellow-500 mb-1">Warning: Structure Change</div>
+                    <div className="text-gray-700 text-xs mb-2">
                       Switching to flat structure will move all existing feature folders to the root directory.
                       Existing feature folders will be moved to the root and renamed to match the flat structure.
                     </div>
                     <div className="flex gap-2">
                       <button
+                        data-testid="cancel-structure-change"
                         onClick={() => setShowFlatWarning(false)}
                         className="px-3 py-1.5 text-xs rounded bg-surface-tertiary hover:bg-surface-tertiary/80 border border-[rgba(0,0,0,0.15)]"
                       >
                         Cancel
                       </button>
                       <button
+                        data-testid="confirm-structure-change"
                         onClick={() => {
                           setShowFlatWarning(false);
                           // Apply the change when continuing
@@ -754,7 +755,7 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
                         }}
                         className="px-3 py-1.5 text-xs rounded bg-yellow-500 hover:bg-yellow-500/80"
                       >
-                        Continue
+                        Confirm
                       </button>
                     </div>
                   </div>
