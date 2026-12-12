@@ -705,6 +705,7 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
                 <div className="flex items-center gap-2">
                   <select
                     id="code-org-select"
+                    aria-label="Code organization structure selector"
                     value={organizationConfig?.structure || 'feature-folders'}
                     onChange={(e) => {
                       const newStructure = e.target.value as 'feature-folders' | 'flat' | 'custom';
