@@ -5,6 +5,7 @@
  * Features:
  * - Dynamic port allocation: Automatically finds a free port on startup
  * - Falls back to ports 5173-5183 range if preferred port is busy
+ * - Configurable via KANVAS_PORT and KANVAS_PORT_RANGE environment variables
  */
 
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite';
@@ -12,6 +13,7 @@ import react from '@vitejs/plugin-react';
 import { resolve } from 'path';
 import detectPort from 'detect-port';
 import { cpSync, existsSync, mkdirSync } from 'fs';
+import { resolveKanvasPortConfig } from './shared/kanvas-port-config';
 
 // Plugin to copy config files to dist during build
 function copyConfigPlugin() {
@@ -29,15 +31,15 @@ function copyConfigPlugin() {
   };
 }
 
-// Preferred port - will try this first, then find next available
-const PREFERRED_PORT = 5173;
-
 export default defineConfig(async () => {
-  // Find an available port starting from PREFERRED_PORT
-  const availablePort = await detectPort(PREFERRED_PORT);
+  // Resolve port configuration from environment variables
+  const { preferredPort, range } = resolveKanvasPortConfig();
 
-  if (availablePort !== PREFERRED_PORT) {
-    console.log(`[Kanvas] Port ${PREFERRED_PORT} is busy, using port ${availablePort}`);
+  // Find an available port starting from preferredPort
+  const availablePort = await detectPort(preferredPort);
+
+  if (availablePort !== preferredPort) {
+    console.log(`[Kanvas] Port ${preferredPort} is busy, using port ${availablePort}`);
   } else {
     console.log(`[Kanvas] Using port ${availablePort}`);
   }
