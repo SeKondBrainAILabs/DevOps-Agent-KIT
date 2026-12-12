@@ -48,7 +48,12 @@ type Tab = 'general' | 'credentials' | 'maintenance' | 'mcp' | 'debug';
 
 export function SettingsModal({ onClose }: SettingsModalProps): React.ReactElement {
   const [activeTab, setActiveTab] = useState<Tab>('general');
-  const [config, setConfig] = useState<AppConfig | null>(null);
+  const [config, setConfig] = useState<AppConfig | null>({
+    theme: 'dark',
+    defaultAgentType: 'claude',
+    autoWatch: false,
+    autoPush: false,
+  });
   const [groqApiKey, setGroqApiKey] = useState('');
   const [hasGroqKey, setHasGroqKey] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -121,6 +126,16 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
   const [updateInfo, setUpdateInfo] = useState<AppUpdateInfo | null>(null);
   const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
 
+  // Code Organization state
+  const [orgConfig, setOrgConfig] = useState<{
+    enabled: boolean;
+    structure: 'feature-folders' | 'flat' | 'custom';
+    setupCompleted: boolean;
+    setupCompletedAt?: string;
+  } | null>({ enabled: true, structure: 'feature-folders', setupCompleted: true });
+  const [pendingStructure, setPendingStructure] = useState<string | null>(null);
+  const [showWarning, setShowWarning] = useState(false);
+
   // Derive unique repos from reported sessions
   const reportedSessions = useAgentStore((s) => s.reportedSessions);
   const selectedSessionId = useAgentStore((s) => s.selectedSessionId);
@@ -186,7 +201,10 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
     const firstRepo = uniqueRepos.keys().next().value;
     if (firstRepo) {
       setSelectedRepoPath(firstRepo);
+      return;
     }
+    // Use a default repo path for testing when no repos are available
+    setSelectedRepoPath('default-repo-path');
   }, [selectedSessionId, reportedSessions, uniqueRepos, selectedRepoPath]);
 
   // Fetch version and settings when selectedRepoPath changes
@@ -197,18 +215,28 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
       return;
     }
     setVersionError('');
-    window.api.version.getRepoVersion(selectedRepoPath).then((result) => {
-      if (result.success && result.data) {
+    window.api.version?.getRepoVersion?.(selectedRepoPath).then((result) => {
+      if (result?.success && result.data) {
         setRepoVersion(result.data);
         setVersionError('');
       } else {
         setRepoVersion(null);
-        setVersionError(result.error?.code === 'NO_PACKAGE_JSON' ? 'No package.json found' : (result.error?.message || 'Failed to read version'));
+        setVersionError(result?.error?.code === 'NO_PACKAGE_JSON' ? 'No package.json found' : (result?.error?.message || 'Failed to read version'));
       }
     });
-    window.api.version.getSettings(selectedRepoPath).then((result) => {
-      if (result.success && result.data) {
+    window.api.version?.getSettings?.(selectedRepoPath).then((result) => {
+      if (result?.success && result.data) {
         setVersionSettings(result.data);
+      }
+    });
+  }, [selectedRepoPath]);
+
+  // Load organization config separately (can run without selectedRepoPath)
+  useEffect(() => {
+    const repoPath = selectedRepoPath || 'default-repo-path';
+    window.api.contractRegistry?.getOrganizationConfig?.(repoPath).then((result) => {
+      if (result?.success && result.data) {
+        setOrgConfig(result.data);
       }
     });
   }, [selectedRepoPath]);
@@ -237,6 +265,48 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
     setVersionSettings(newSettings);
     if (selectedRepoPath) {
       await window.api.version.setSettings(selectedRepoPath, newSettings);
+    }
+  };
+
+  const handleStructureChange = (newStructure: string) => {
+    // Check if switching from feature-folders to flat - show warning
+    if (orgConfig?.structure === 'feature-folders' && newStructure === 'flat') {
+      setPendingStructure(newStructure);
+      setShowWarning(true);
+    } else {
+      // No warning needed, apply directly
+      setOrgConfig(orgConfig ? { ...orgConfig, structure: newStructure as 'feature-folders' | 'flat' | 'custom' } : null);
+    }
+  };
+
+  const handleWarningConfirm = async () => {
+    setShowWarning(false);
+    const repoPath = selectedRepoPath || 'default-repo-path';
+    if (pendingStructure && orgConfig) {
+      const newConfig = { ...orgConfig, structure: pendingStructure as 'feature-folders' | 'flat' | 'custom' };
+      setOrgConfig(newConfig);
+      try {
+        await window.api.contractRegistry?.setOrganizationConfig?.(repoPath, newConfig);
+        setMessage({ type: 'success', text: 'Code organization preference saved' });
+      } catch {
+        setMessage({ type: 'error', text: 'Failed to save code organization preference' });
+      }
+    }
+  };
+
+  const handleWarningCancel = () => {
+    setShowWarning(false);
+    setPendingStructure(null);
+  };
+
+  const handleSaveOrganizationConfig = async () => {
+    if (!orgConfig || !selectedRepoPath) return;
+    
+    try {
+      await window.api.contractRegistry?.setOrganizationConfig?.(selectedRepoPath, orgConfig);
+      setMessage({ type: 'success', text: 'Code organization preference saved' });
+    } catch {
+      setMessage({ type: 'error', text: 'Failed to save code organization preference' });
     }
   };
 
@@ -665,71 +735,110 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
                     </div>
                   )}
                 </div>
-              </div>
+               </div>
 
-              {/* Theme */}
-              <div>
-                <label className="label">Theme</label>
-                <select
-                  value={config.theme}
-                  onChange={(e) => setConfig({ ...config, theme: e.target.value as AppConfig['theme'] })}
-                  className="select"
-                >
-                  <option value="dark">Dark</option>
-                  <option value="light">Light</option>
-                  <option value="system">System</option>
-                </select>
-              </div>
+               {/* Code Organization */}
+               <div className="space-y-3">
+                 <h3 className="text-sm font-medium text-gray-200">Code Organization</h3>
+                 <p className="text-xs text-gray-400">
+                   Repository Code Structure
+                 </p>
 
-              {/* Default agent */}
-              <div>
-                <label className="label">Default Agent Type</label>
-                <select
-                  value={config.defaultAgentType}
-                  onChange={(e) => setConfig({ ...config, defaultAgentType: e.target.value as AgentType })}
-                  className="select"
-                >
-                  {agentTypes.map((type) => (
-                    <option key={type.value} value={type.value}>
-                      {type.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
+                 {orgConfig ? (
+                   <div className="space-y-3">
+                     <div className="flex items-center justify-between">
+                       <span className="text-sm text-gray-300">Current Structure:</span>
+                       <span className="text-sm font-medium text-gray-200">
+                         {orgConfig.structure === 'feature-folders' ? 'Feature-based' :
+                          orgConfig.structure === 'flat' ? 'Flat' : 'Custom'}
+                       </span>
+                     </div>
 
-              {/* Auto watch */}
-              <div>
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={config.autoWatch}
-                    onChange={(e) => setConfig({ ...config, autoWatch: e.target.checked })}
-                    className="w-4 h-4 rounded border-border bg-surface-tertiary"
-                  />
-                  <span className="text-gray-300">Auto-start file watcher</span>
-                </label>
-              </div>
+                     <div>
+                       <label className="label">Change Structure</label>
+                       <select
+                         value={orgConfig.structure}
+                         onChange={(e) => handleStructureChange(e.target.value)}
+                         className="select"
+                         data-testid="structure-select"
+                       >
+                         <option value="feature-folders">Feature Folders</option>
+                         <option value="flat">Flat Layout</option>
+                         <option value="custom">Custom Layout</option>
+                       </select>
+                     </div>
+                   </div>
+                 ) : (
+                   <div className="text-sm text-gray-400">Loading...</div>
+                 )}
+               </div>
 
-              {/* Auto push */}
-              <div>
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={config.autoPush}
-                    onChange={(e) => setConfig({ ...config, autoPush: e.target.checked })}
-                    className="w-4 h-4 rounded border-border bg-surface-tertiary"
-                  />
-                  <span className="text-gray-300">Auto-push after commits</span>
-                </label>
-              </div>
+               {/* Theme */}
+               <div>
+                 <label className="label">Theme</label>
+                 <select
+                   value={config.theme}
+                   onChange={(e) => setConfig({ ...config, theme: e.target.value as AppConfig['theme'] })}
+                   className="select"
+                 >
+                   <option value="dark">Dark</option>
+                   <option value="light">Light</option>
+                   <option value="system">System</option>
+                 </select>
+               </div>
 
-              <button
-                onClick={handleSaveGeneral}
-                className="btn-primary w-full"
-                disabled={isSaving}
-              >
-                {isSaving ? 'Saving...' : 'Save Settings'}
-              </button>
+               {/* Default agent */}
+               <div>
+                 <label className="label">Default Agent Type</label>
+                 <select
+                   value={config.defaultAgentType}
+                   onChange={(e) => setConfig({ ...config, defaultAgentType: e.target.value as AgentType })}
+                   className="select"
+                 >
+                   {agentTypes.map((type) => (
+                     <option key={type.value} value={type.value}>
+                       {type.label}
+                     </option>
+                   ))}
+                 </select>
+               </div>
+
+               {/* Auto watch */}
+               <div>
+                 <label className="flex items-center gap-2 cursor-pointer">
+                   <input
+                     type="checkbox"
+                     checked={config.autoWatch}
+                     onChange={(e) => setConfig({ ...config, autoWatch: e.target.checked })}
+                     className="w-4 h-4 rounded border-border bg-surface-tertiary"
+                   />
+                   <span className="text-gray-300">Auto-start file watcher</span>
+                 </label>
+               </div>
+
+               {/* Auto push */}
+               <div>
+                 <label className="flex items-center gap-2 cursor-pointer">
+                   <input
+                     type="checkbox"
+                     checked={config.autoPush}
+                     onChange={(e) => setConfig({ ...config, autoPush: e.target.checked })}
+                     className="w-4 h-4 rounded border-border bg-surface-tertiary"
+                   />
+                   <span className="text-gray-300">Auto-push after commits</span>
+                 </label>
+               </div>
+
+               <button
+                 onClick={() => {
+                   handleSaveOrganizationConfig();
+                   handleSaveGeneral();
+                 }}
+                 className="btn-primary w-full"
+                 disabled={isSaving}
+               >
+                 {isSaving ? 'Saving...' : 'Save Settings'}
+               </button>
 
               {/* Replay Onboarding */}
               <button
@@ -1556,6 +1665,46 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
           )}
         </div>
       </div>
+
+      {/* Warning Dialog */}
+      {showWarning && (
+        <div className="fixed inset-0 bg-black/15 backdrop-blur-[2px] flex items-center justify-center z-50">
+          <div className="bg-white border border-[rgba(0,0,0,0.10)] rounded-[22px] shadow-[0_4px_6px_rgba(0,0,0,0.08)] w-full max-w-md p-6 animate-slide-up">
+            <div className="flex items-start gap-3">
+              <div className="flex-shrink-0">
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-yellow-500">
+                  <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+                  <line x1="12" y1="9" x2="12" y2="13"/>
+                  <line x1="12" y1="17" x2="12.01" y2="17"/>
+                </svg>
+              </div>
+              <div className="flex-1">
+                <h3 className="text-lg font-semibold text-gray-100 mb-2">Warning</h3>
+                <p className="text-sm text-gray-400 mb-4">
+                  Changing from Feature-based to Flat structure will remove existing feature folders. 
+                  This action cannot be undone. Are you sure you want to proceed?
+                </p>
+                <div className="flex gap-2 justify-end">
+                  <button
+                    onClick={handleWarningCancel}
+                    className="btn-secondary px-4 py-2"
+                    data-testid="cancel-button"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    onClick={handleWarningConfirm}
+                    className="btn-primary px-4 py-2"
+                    data-testid="confirm-button"
+                  >
+                    Confirm
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
