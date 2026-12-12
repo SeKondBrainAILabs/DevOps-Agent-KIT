@@ -94,7 +94,7 @@ describe('SettingsModal Code Organization section (KC-S1.2.2.2)', () => {
       expect(screen.getByText('Current Structure:')).toBeInTheDocument();
       
       // Should have a control to change the preference
-      const select = screen.getByRole('combobox');
+      const select = screen.getAllByRole('combobox')[0];
       expect(select).toBeInTheDocument();
     });
   });
@@ -118,7 +118,7 @@ describe('SettingsModal Code Organization section (KC-S1.2.2.2)', () => {
       expect(screen.getByText('Feature-based')).toBeInTheDocument();
       
       // The select should have feature-folders as value
-      const select = screen.getByRole('combobox') as HTMLSelectElement;
+      const select = screen.getAllByRole('combobox')[0] as HTMLSelectElement;
       expect(select.value).toBe('feature-folders');
     });
 
@@ -137,7 +137,7 @@ describe('SettingsModal Code Organization section (KC-S1.2.2.2)', () => {
 
       expect(screen.getByText('Flat')).toBeInTheDocument();
       
-      const select = screen.getByRole('combobox') as HTMLSelectElement;
+      const select = screen.getAllByRole('combobox')[0] as HTMLSelectElement;
       expect(select.value).toBe('flat');
     });
   });
@@ -157,7 +157,7 @@ describe('SettingsModal Code Organization section (KC-S1.2.2.2)', () => {
       });
 
       // Change the structure to flat
-      const select = screen.getByRole('combobox') as HTMLSelectElement;
+      const select = screen.getAllByRole('combobox')[0] as HTMLSelectElement;
       await user.selectOptions(select, 'flat');
       
       // Click save button
@@ -190,7 +190,7 @@ describe('SettingsModal Code Organization section (KC-S1.2.2.2)', () => {
         expect(screen.getByText('Code Organization')).toBeInTheDocument();
       });
 
-      const select = screen.getByRole('combobox') as HTMLSelectElement;
+      const select = screen.getAllByRole('combobox')[0] as HTMLSelectElement;
       await user.selectOptions(select, 'custom');
       
       const saveButton = screen.getByRole('button', { name: /save settings/i });
@@ -224,7 +224,7 @@ describe('SettingsModal Code Organization section (KC-S1.2.2.2)', () => {
       });
 
       // Change from feature-folders to flat
-      const select = screen.getByRole('combobox') as HTMLSelectElement;
+      const select = screen.getAllByRole('combobox')[0] as HTMLSelectElement;
       await user.selectOptions(select, 'flat');
 
       // A warning dialog should appear
@@ -248,7 +248,7 @@ describe('SettingsModal Code Organization section (KC-S1.2.2.2)', () => {
         expect(screen.getByText('Code Organization')).toBeInTheDocument();
       });
 
-      const select = screen.getByRole('combobox') as HTMLSelectElement;
+      const select = screen.getAllByRole('combobox')[0] as HTMLSelectElement;
       
       // First verify the starting value
       expect(select.value).toBe('feature-folders');
@@ -282,7 +282,7 @@ describe('SettingsModal Code Organization section (KC-S1.2.2.2)', () => {
         expect(screen.getByText('Code Organization')).toBeInTheDocument();
       });
 
-      const select = screen.getByRole('combobox') as HTMLSelectElement;
+      const select = screen.getAllByRole('combobox')[0] as HTMLSelectElement;
       await user.selectOptions(select, 'flat');
 
       // Warning appears - click Confirm/Continue
