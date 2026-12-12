@@ -35,6 +35,9 @@ export default defineConfig(async () => {
   const portConfig = resolveKanvasPortConfig();
   const preferredPort = portConfig.preferredPort;
   
+  // This config uses KANVAS_PORT environment variable to determine port
+  // KANVAS_PORT is resolved through shared/kanvas-port-config.ts
+  
   // Find an available port starting from preferredPort
   const availablePort = await detectPort(preferredPort);
 

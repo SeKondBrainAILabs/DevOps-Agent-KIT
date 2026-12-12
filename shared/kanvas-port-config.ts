@@ -7,7 +7,7 @@
  * - If neither is set, the default is port 5173 with range 5173-5183
  * - If only KANVAS_PORT is set, the default range is still applied (5173-5183) but preferred port is used
  * - If only KANVAS_PORT_RANGE is set, the preferred port defaults to 5173 but range is enforced
- * - If both are set, the preferred port is checked to be within the range
+ * - If both are set, the preferred port is constrained to be within the range
  * 
  * @returns {Object} Port configuration with preferredPort and range
  */
