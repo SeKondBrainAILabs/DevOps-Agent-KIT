@@ -34,8 +34,8 @@ export function resolveKanvasPort(): PortConfig {
     const parsedPort = parseInt(portEnv.trim(), 10);
     if (!isNaN(parsedPort) && parsedPort > 0) {
       port = parsedPort;
-      // When KANVAS_PORT is set without KANVAS_PORT_RANGE, 
-      // make range start and end equal to the port to restrict to that specific port only
+      // When KANVAS_PORT is set, override the range to prevent range constraint
+      // when KANVAS_PORT_RANGE is not set (to allow the preferred port to be used directly)
       rangeStart = port;
       rangeEnd = port;
     }
