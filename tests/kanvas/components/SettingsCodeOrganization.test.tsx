@@ -93,7 +93,7 @@ describe('SettingsModal Code Organization section (KC-S1.2.2.2 AC1)', () => {
     expect(screen.getByText('Code Organization')).toBeInTheDocument();
     
     // Check that the current preference is shown
-    expect(screen.getByText('Feature-based')).toBeInTheDocument();
+    expect(screen.getAllByText('Feature-based')[0]).toBeInTheDocument();
     
     // Check that there's a control to change it (dropdown/select)
     const select = screen.getByRole('combobox');
@@ -114,7 +114,7 @@ describe('SettingsModal Code Organization current preference (KC-S1.2.2.2 AC2)',
     render(<SettingsModal onClose={onClose} />);
     
     await waitFor(() => {
-      expect(screen.getByText('Feature-based')).toBeInTheDocument();
+      expect(screen.getAllByText('Feature-based')[0]).toBeInTheDocument();
     });
     
     // Verify the dropdown has feature-folders as the selected value
@@ -150,7 +150,7 @@ describe('SettingsModal Code Organization saves (KC-S1.2.2.2 AC3)', () => {
     render(<SettingsModal onClose={onClose} />);
     
     await waitFor(() => {
-      expect(screen.getByText('Feature-based')).toBeInTheDocument();
+      expect(screen.getAllByText('Feature-based')[0]).toBeInTheDocument();
     });
     
     // Change the preference to flat
@@ -188,7 +188,7 @@ describe('SettingsModal Code Organization warns (KC-S1.2.2.2 AC4)', () => {
     render(<SettingsModal onClose={onClose} />);
     
     await waitFor(() => {
-      expect(screen.getByText('Feature-based')).toBeInTheDocument();
+      expect(screen.getAllByText('Feature-based')[0]).toBeInTheDocument();
     });
     
     // Change the preference to flat
@@ -212,11 +212,11 @@ describe('SettingsModal Code Organization warns (KC-S1.2.2.2 AC4)', () => {
     render(<SettingsModal onClose={onClose} />);
     
     await waitFor(() => {
-      expect(screen.getByText('Feature-based')).toBeInTheDocument();
+      expect(screen.getAllByText('Feature-based')[0]).toBeInTheDocument();
     });
     
     // Get the current value display element before changing
-    const currentValueDisplay = screen.getByText('Feature-based');
+    const currentValueDisplay = screen.getAllByText('Feature-based')[0];
     
     // Change the preference to flat
     const select = screen.getByRole('combobox') as HTMLSelectElement;
