@@ -56,10 +56,9 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
   const [appVersion, setAppVersion] = useState<string>('');
   
   // Organization structure state
-  const [organizationStructure, setOrganizationStructure] = useState<'feature-folders' | 'flat'>('feature-folders');
+  const [organizationStructure, setOrganizationStructure] = useState<'feature-folders' | 'flat' | 'custom'>('feature-folders');
   const [organizationStructureDisplay, setOrganizationStructureDisplay] = useState('Feature-based');
-
-  // Maintenance state
+  const [initialOrganizationStructure, setInitialOrganizationStructure] = useState<'feature-folders' | 'flat' | 'custom'>('feature-folders');
   const [orphanedSessions, setOrphanedSessions] = useState<OrphanedSession[]>([]);
   const [isScanning, setIsScanning] = useState(false);
   const [isRecovering, setIsRecovering] = useState(false);
@@ -163,9 +162,16 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
         if (result?.success && result.data) {
           const structure = result.data.structure;
           setOrganizationStructure(structure);
+          setInitialOrganizationStructure(structure);
           
           // Set display text based on structure
-          setOrganizationStructureDisplay(structure === 'feature-folders' ? 'Feature-based' : 'Flat');
+          if (structure === 'feature-folders') {
+            setOrganizationStructureDisplay('Feature-based');
+          } else if (structure === 'flat') {
+            setOrganizationStructureDisplay('Flat');
+          } else {
+            setOrganizationStructureDisplay('Custom');
+          }
         }
       });
     }
@@ -751,40 +757,63 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
               </div>
 
               {/* Code Organization */}
-              <div className="bg-surface-secondary rounded-[14px] border border-[rgba(0,0,0,0.10)] p-3 mb-4 space-y-3" data-testid="code-organization-section">
-                <div className="text-xs text-gray-500 uppercase tracking-wide">Code Organization</div>
-                <div className="flex items-center justify-between">
-                  <span className="text-sm">Current structure:</span>
-                  <span className="text-sm font-medium text-gray-100" data-testid="current-structure-display">{organizationStructureDisplay}</span>
-                </div>
-                <select
-                  value={organizationStructure}
-                  onChange={(e) => {
-                    const newStructure = e.target.value as 'feature-folders' | 'flat';
-                    if (newStructure === 'flat' && organizationStructure === 'feature-folders') {
-                      // Show warning when switching to flat
-                      window.api.dialog?.showMessage?.({
-                        title: 'Warning',
-                        message: 'Switching to flat structure will reorganize your repository. Are you sure?',
-                        buttons: ['Cancel', 'Proceed'],
-                      }).then((response) => {
-                        if (response.success && response.data === 1) {
-                          // User clicked "Proceed"
+                <div className="bg-surface-secondary rounded-[14px] border border-[rgba(0,0,0,0.10)] p-3 mb-4 space-y-3" data-testid="code-organization-section">
+                  <div className="text-xs text-gray-500 uppercase tracking-wide">Code Organization</div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm">Current structure:</span>
+                    <span className="text-sm font-medium text-gray-100" data-testid="current-structure-display">{organizationStructureDisplay}</span>
+                  </div>
+                  <select
+                    value={organizationStructure}
+                    onChange={(e) => {
+                      const newStructure = e.target.value as 'feature-folders' | 'flat' | 'custom';
+                      if (newStructure === 'flat' && organizationStructure === 'feature-folders') {
+                        // Show warning when switching to flat
+                        const dialogResponse = window.api?.dialog?.showMessage?.({
+                          title: 'Warning',
+                          message: 'Switching to flat structure will reorganize your repository. Are you sure?',
+                          buttons: ['Cancel', 'Proceed'],
+                        });
+                        // If dialog is not available, proceed anyway
+                        if (!dialogResponse) {
+                          setOrganizationStructure(newStructure);
+                          return;
+                        }
+                        
+                        // Handle the response from the dialog  
+                        if (typeof dialogResponse === 'object' && dialogResponse !== null && 'then' in dialogResponse) {
+                          // Promise-based API - handle as promise
+                          dialogResponse.then((response: any) => {
+                            if (response && response.success && response.data === 1) {
+                              // User clicked "Proceed" 
+                              setOrganizationStructure(newStructure);
+                            }
+                            // If user clicked "Cancel" or dialog was closed, do nothing - state remains unchanged
+                          }).catch(() => {
+                            // In case of error, do nothing (state remains unchanged)
+                          });
+                        } else if (typeof dialogResponse === 'object' && dialogResponse !== null) {
+                          // Object-based API (direct return) - check if user selected "Proceed" (index 1)
+                          if (dialogResponse.data === 1) {
+                            setOrganizationStructure(newStructure);
+                          }
+                          // If user clicked "Cancel" (index 0) or dialog was closed, do nothing - state remains unchanged
+                        } else {
+                          // Fallback - if dialog is not available, proceed
                           setOrganizationStructure(newStructure);
                         }
-                        // If user clicked "Cancel" or closed dialog, do nothing - state remains unchanged
-                      });
-                    } else {
-                      setOrganizationStructure(newStructure);
-                    }
-                  }}
-                  className="select"
-                  data-testid="organization-structure-select"
-                >
-                  <option value="feature-folders">Feature-based</option>
-                  <option value="flat">Flat</option>
-                </select>
-              </div>
+                      } else {
+                        setOrganizationStructure(newStructure);
+                      }
+                    }}
+                    className="select"
+                    data-testid="organization-structure-select"
+                  >
+                    <option value="feature-folders">Feature-based</option>
+                    <option value="flat">Flat</option>
+                    <option value="custom">Custom</option>
+                  </select>
+                </div>
 
               <button
                 onClick={handleSaveGeneral}
