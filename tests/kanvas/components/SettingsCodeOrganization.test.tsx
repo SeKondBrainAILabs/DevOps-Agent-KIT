@@ -128,7 +128,7 @@ describe('SettingsModal Code Organization section (KC-S1.2.2.2)', () => {
     it('shows Flat for flat structure', async () => {
 const mocks = installOrganizationConfigApi({ 
         enabled: true, 
-        structure: 'feature-folders', 
+        structure: 'flat', 
         setupCompleted: true 
       });
       setOrganizationConfigMock = mocks.setOrganizationConfig;
