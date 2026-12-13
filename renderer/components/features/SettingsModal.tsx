@@ -46,6 +46,13 @@ interface McpStatus {
 
 type Tab = 'general' | 'credentials' | 'maintenance' | 'mcp' | 'debug';
 
+interface OrganizationConfig {
+  enabled: boolean;
+  structure: 'feature-folders' | 'flat' | 'custom';
+  setupCompleted: boolean;
+  setupCompletedAt?: string;
+}
+
 export function SettingsModal({ onClose }: SettingsModalProps): React.ReactElement {
   const [activeTab, setActiveTab] = useState<Tab>('general');
   const [config, setConfig] = useState<AppConfig | null>(null);
@@ -54,6 +61,10 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
   const [isSaving, setIsSaving] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [appVersion, setAppVersion] = useState<string>('');
+
+  // Code Organization state
+  const [orgConfig, setOrgConfig] = useState<OrganizationConfig | null>(null);
+  const [pendingStructure, setPendingStructure] = useState<string | null>(null);
 
   // Maintenance state
   const [orphanedSessions, setOrphanedSessions] = useState<OrphanedSession[]>([]);
@@ -171,6 +182,19 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
     return () => { unsubs.forEach((fn) => fn?.()); };
   }, []);
 
+  // Load Code Organization config when General tab is active
+  useEffect(() => {
+    if (activeTab !== 'general') return;
+    
+    const currentRepoPath = selectedRepoPath || '/default/repo';
+    window.api.contractRegistry?.getOrganizationConfig?.(currentRepoPath).then((result) => {
+      if (result?.success && result.data) {
+        setOrgConfig(result.data);
+        setPendingStructure(null);
+      }
+    });
+  }, [activeTab, selectedRepoPath]);
+
   // Auto-select repo from currently selected session, or first available
   useEffect(() => {
     if (selectedRepoPath) return; // already selected
@@ -250,12 +274,52 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
       await window.api.config.set('defaultAgentType', config.defaultAgentType);
       await window.api.config.set('autoWatch', config.autoWatch);
       await window.api.config.set('autoPush', config.autoPush);
+      
+      // Save Code Organization config if changed
+      if (orgConfig && pendingStructure && pendingStructure !== orgConfig.structure) {
+        const currentRepoPath = selectedRepoPath || '/default/repo';
+        const newConfig: OrganizationConfig = {
+          ...orgConfig,
+          structure: pendingStructure as 'feature-folders' | 'flat' | 'custom',
+        };
+        const result = await window.api.contractRegistry?.setOrganizationConfig?.(currentRepoPath, newConfig);
+        if (result?.success) {
+          setOrgConfig(newConfig);
+          setPendingStructure(null);
+        }
+      }
+      
       setMessage({ type: 'success', text: 'Settings saved successfully' });
     } catch {
       setMessage({ type: 'error', text: 'Failed to save settings' });
     } finally {
       setIsSaving(false);
     }
+  };
+
+  const handleStructureChange = async (newStructure: string) => {
+    if (!orgConfig) return;
+    
+    // Check if switching from feature-folders to flat - show warning dialog
+    if (orgConfig.structure === 'feature-folders' && newStructure === 'flat') {
+      // Only show dialog if the dialog API is available
+      if (window.api.dialog?.showMessage) {
+        const dialogResult = await window.api.dialog.showMessage({
+          type: 'warning' as const,
+          title: 'Change Code Organization',
+          message: 'Switching to flat structure will reorganize your repository. This action cannot be undone without manual intervention. Continue?',
+          buttons: ['Cancel', 'Continue'],
+        } as any);
+        
+        if (!dialogResult || (dialogResult as any).response === 0) {
+          // User cancelled - do not change the value
+          return;
+        }
+      }
+      // If dialog API is not available, proceed with the change
+    }
+    
+    setPendingStructure(newStructure);
   };
 
   const handleSaveCredentials = async () => {
@@ -497,6 +561,40 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
         <div className="p-4 space-y-4 overflow-y-auto flex-1 min-h-0">
           {activeTab === 'general' && config && (
             <>
+              {/* Code Organization */}
+              <div className="bg-surface-secondary rounded-[14px] border border-[rgba(0,0,0,0.10)] p-3 mb-4 space-y-3">
+                <div className="text-xs text-gray-500 uppercase tracking-wide">Code Organization</div>
+                
+                {orgConfig ? (
+                  <>
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm text-gray-300">
+                        {pendingStructure ? (pendingStructure === 'feature-folders' ? 'Feature-based' : pendingStructure === 'flat' ? 'Flat' : 'Custom') : (orgConfig.structure === 'feature-folders' ? 'Feature-based' : orgConfig.structure === 'flat' ? 'Flat' : 'Custom')}
+                      </span>
+                      <select
+                        value={pendingStructure || orgConfig.structure}
+                        onChange={(e) => handleStructureChange(e.target.value)}
+                        className="select text-sm"
+                        data-testid="code-organization-select"
+                      >
+                        <option value="feature-folders">Feature-based structure</option>
+                        <option value="flat">Flat structure</option>
+                        <option value="custom">Custom structure</option>
+                      </select>
+                    </div>
+                    
+                    {/* Warning message when pending change from feature-folders to flat */}
+                    {pendingStructure === 'flat' && orgConfig.structure === 'feature-folders' && (
+                      <div className="text-xs text-yellow-400 bg-yellow-500/10 border border-yellow-500/30 rounded p-2">
+                        Warning: Switching to flat structure will reorganize your repository.
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <div className="text-sm text-gray-400">Loading...</div>
+                )}
+              </div>
+
               {/* Repo Version Management */}
               <div className="bg-surface-secondary rounded-[14px] border border-[rgba(0,0,0,0.10)] p-3 mb-4 space-y-3">
                 <div className="text-xs text-gray-500 uppercase tracking-wide">Repo Version</div>
