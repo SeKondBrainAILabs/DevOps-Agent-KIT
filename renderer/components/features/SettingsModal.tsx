@@ -137,6 +137,7 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
     setupCompleted: boolean;
     setupCompletedAt?: string;
   } | null>({ enabled: true, structure: 'feature-folders', setupCompleted: true });
+  const [selectedStructure, setSelectedStructure] = useState<'feature-folders' | 'flat' | 'custom'>('feature-folders');
   const [pendingStructure, setPendingStructure] = useState<string | null>(null);
   const [showWarning, setShowWarning] = useState(false);
 
@@ -241,6 +242,7 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
     window.api.contractRegistry?.getOrganizationConfig?.(repoPath).then((result) => {
       if (result?.success && result.data) {
         setOrgConfig(result.data);
+        setSelectedStructure(result.data.structure);
       }
     });
   }, [selectedRepoPath]);
@@ -277,24 +279,28 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
     if (orgConfig?.structure === 'feature-folders' && newStructure === 'flat') {
       setPendingStructure(newStructure);
       setShowWarning(true);
-    } else if (orgConfig) {
-      // No warning needed, apply directly to state
-      const updatedConfig = { ...orgConfig, structure: newStructure as 'feature-folders' | 'flat' | 'custom' };
-      setOrgConfig(updatedConfig);
-      // Save immediately when no warning is needed
-      const repoPath = selectedRepoPath || 'default-repo-path';
-      window.api.contractRegistry?.setOrganizationConfig?.(repoPath, updatedConfig);
+      // Don't update selectedStructure yet - wait for user confirmation
+    } else {
+      // No warning needed, update immediately
+      setSelectedStructure(newStructure as 'feature-folders' | 'flat' | 'custom');
+      if (orgConfig) {
+        const updatedConfig = { ...orgConfig, structure: newStructure as 'feature-folders' | 'flat' | 'custom' };
+        setOrgConfig(updatedConfig);
+      }
     }
   };
 
   const handleWarningConfirm = async () => {
     setShowWarning(false);
-    const repoPath = selectedRepoPath || 'default-repo-path';
-    // Update the local state and save immediately
+    // Update selectedStructure and orgConfig with the pending structure
     if (pendingStructure && orgConfig) {
-      const updatedConfig = { ...orgConfig, structure: pendingStructure as 'feature-folders' | 'flat' | 'custom' };
+      const newStructure = pendingStructure as 'feature-folders' | 'flat' | 'custom';
+      setSelectedStructure(newStructure);
+      const updatedConfig = { ...orgConfig, structure: newStructure };
       setOrgConfig(updatedConfig);
+      // Save immediately when confirming the warning
       try {
+        const repoPath = selectedRepoPath || 'default-repo-path';
         await window.api.contractRegistry?.setOrganizationConfig?.(repoPath, updatedConfig);
         setMessage({ type: 'success', text: 'Code organization preference saved' });
       } catch {
@@ -306,14 +312,31 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
 
   const handleWarningCancel = () => {
     setShowWarning(false);
+    // Revert selectedStructure back to the current orgConfig structure
+    if (orgConfig) {
+      setSelectedStructure(orgConfig.structure);
+    }
     setPendingStructure(null);
   };
 
   const handleSaveOrganizationConfig = async () => {
-    if (!orgConfig || !selectedRepoPath) return;
+    let configToSave = orgConfig;
+    
+    // If there's a pending structure (warning was shown but not confirmed),
+    // auto-confirm it on save
+    if (pendingStructure && orgConfig) {
+      const newStructure = pendingStructure as 'feature-folders' | 'flat' | 'custom';
+      setSelectedStructure(newStructure);
+      configToSave = { ...orgConfig, structure: newStructure };
+      setShowWarning(false);
+      setPendingStructure(null);
+    }
+    
+    if (!configToSave) return;
     
     try {
-      await window.api.contractRegistry?.setOrganizationConfig?.(selectedRepoPath, orgConfig);
+      const repoPath = selectedRepoPath || 'default-repo-path';
+      await window.api.contractRegistry?.setOrganizationConfig?.(repoPath, configToSave);
       setMessage({ type: 'success', text: 'Code organization preference saved' });
     } catch {
       setMessage({ type: 'error', text: 'Failed to save code organization preference' });
@@ -754,33 +777,33 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
                    Repository Code Structure
                  </p>
 
-                 {orgConfig ? (
-                   <div className="space-y-3">
-                     <div className="flex items-center justify-between">
-                       <span className="text-sm text-gray-300">Current Structure:</span>
-                       <span className="text-sm font-medium text-gray-200">
-                         {orgConfig.structure === 'feature-folders' ? 'Feature-based' :
-                          orgConfig.structure === 'flat' ? 'Flat' : 'Custom'}
-                       </span>
-                     </div>
+                  {orgConfig ? (
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between">
+                        <span className="text-sm text-gray-300">Current Structure:</span>
+                        <span className="text-sm font-medium text-gray-200">
+                          {selectedStructure === 'feature-folders' ? 'Feature-based' :
+                           selectedStructure === 'flat' ? 'Flat' : 'Custom'}
+                        </span>
+                      </div>
 
-                     <div>
-                       <label className="label">Change Structure</label>
-                       <select
-                         value={orgConfig.structure}
-                         onChange={(e) => handleStructureChange(e.target.value)}
-                         className="select"
-                         data-testid="structure-select"
-                       >
-                         <option value="feature-folders">Feature Folders</option>
-                         <option value="flat">Flat Layout</option>
-                         <option value="custom">Custom Layout</option>
-                       </select>
-                     </div>
-                   </div>
-                 ) : (
-                   <div className="text-sm text-gray-400">Loading...</div>
-                 )}
+                      <div>
+                        <label className="label">Change Structure</label>
+                        <select
+                          value={selectedStructure}
+                          onChange={(e) => handleStructureChange(e.target.value)}
+                          className="select"
+                          data-testid="structure-select"
+                        >
+                          <option value="feature-folders">Feature Folders</option>
+                          <option value="flat">Flat Layout</option>
+                          <option value="custom">Custom Layout</option>
+                        </select>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="text-sm text-gray-400">Loading...</div>
+                  )}
                </div>
 
                {/* Theme */}
