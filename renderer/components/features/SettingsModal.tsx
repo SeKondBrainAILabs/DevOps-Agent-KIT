@@ -54,6 +54,10 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
   const [isSaving, setIsSaving] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [appVersion, setAppVersion] = useState<string>('');
+  
+  // Organization structure state
+  const [organizationStructure, setOrganizationStructure] = useState<'feature-folders' | 'flat'>('feature-folders');
+  const [organizationStructureDisplay, setOrganizationStructureDisplay] = useState('Feature-based');
 
   // Maintenance state
   const [orphanedSessions, setOrphanedSessions] = useState<OrphanedSession[]>([]);
@@ -153,6 +157,19 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
       setAppVersion(version);
     });
 
+    // Load organization config
+    if (selectedRepoPath) {
+      window.api.contractRegistry?.getOrganizationConfig?.(selectedRepoPath).then((result) => {
+        if (result?.success && result.data) {
+          const structure = result.data.structure;
+          setOrganizationStructure(structure);
+          
+          // Set display text based on structure
+          setOrganizationStructureDisplay(structure === 'feature-folders' ? 'Feature-based' : 'Flat');
+        }
+      });
+    }
+
     // Load current update status
     window.api.update?.getStatus?.().then((result) => {
       if (result?.success && result.data) {
@@ -250,6 +267,16 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
       await window.api.config.set('defaultAgentType', config.defaultAgentType);
       await window.api.config.set('autoWatch', config.autoWatch);
       await window.api.config.set('autoPush', config.autoPush);
+      
+      // Save organization config
+      if (selectedRepoPath) {
+        await window.api.contractRegistry?.setOrganizationConfig?.(selectedRepoPath, {
+          enabled: true,
+          structure: organizationStructure,
+          setupCompleted: true
+        });
+      }
+      
       setMessage({ type: 'success', text: 'Settings saved successfully' });
     } catch {
       setMessage({ type: 'error', text: 'Failed to save settings' });
@@ -721,6 +748,42 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
                   />
                   <span className="text-gray-300">Auto-push after commits</span>
                 </label>
+              </div>
+
+              {/* Code Organization */}
+              <div className="bg-surface-secondary rounded-[14px] border border-[rgba(0,0,0,0.10)] p-3 mb-4 space-y-3" data-testid="code-organization-section">
+                <div className="text-xs text-gray-500 uppercase tracking-wide">Code Organization</div>
+                <div className="flex items-center justify-between">
+                  <span className="text-sm">Current structure:</span>
+                  <span className="text-sm font-medium text-gray-100" data-testid="current-structure-display">{organizationStructureDisplay}</span>
+                </div>
+                <select
+                  value={organizationStructure}
+                  onChange={(e) => {
+                    const newStructure = e.target.value as 'feature-folders' | 'flat';
+                    if (newStructure === 'flat' && organizationStructure === 'feature-folders') {
+                      // Show warning when switching to flat
+                      window.api.dialog?.showMessage?.({
+                        title: 'Warning',
+                        message: 'Switching to flat structure will reorganize your repository. Are you sure?',
+                        buttons: ['Cancel', 'Proceed'],
+                      }).then((response) => {
+                        if (response.success && response.data === 1) {
+                          // User clicked "Proceed"
+                          setOrganizationStructure(newStructure);
+                        }
+                        // If user clicked "Cancel" or closed dialog, do nothing - state remains unchanged
+                      });
+                    } else {
+                      setOrganizationStructure(newStructure);
+                    }
+                  }}
+                  className="select"
+                  data-testid="organization-structure-select"
+                >
+                  <option value="feature-folders">Feature-based</option>
+                  <option value="flat">Flat</option>
+                </select>
               </div>
 
               <button
