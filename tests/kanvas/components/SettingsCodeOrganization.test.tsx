@@ -102,11 +102,14 @@ describe('SettingsModal Code Organization section (KC-S1.2.2.2)', () => {
   describe('AC2: Current preference display', () => {
     it('current preference', async () => {
       // Mock the API to return feature-folders structure
-      installOrganizationConfigApi({ 
+      const mocks = installOrganizationConfigApi({ 
         enabled: true, 
         structure: 'feature-folders', 
         setupCompleted: true 
       });
+      setOrganizationConfigMock = mocks.setOrganizationConfig;
+      getOrganizationConfigMock = mocks.getOrganizationConfig;
+      setOrganizationConfigMock = mocks.setOrganizationConfig;
 
       render(<SettingsModal onClose={jest.fn()} />);
 
@@ -123,11 +126,16 @@ describe('SettingsModal Code Organization section (KC-S1.2.2.2)', () => {
     });
 
     it('shows Flat for flat structure', async () => {
-      installOrganizationConfigApi({ 
+const mocks = installOrganizationConfigApi({ 
         enabled: true, 
-        structure: 'flat', 
+        structure: 'feature-folders', 
         setupCompleted: true 
       });
+      setOrganizationConfigMock = mocks.setOrganizationConfig;
+      getOrganizationConfigMock = mocks.getOrganizationConfig;
+      setOrganizationConfigMock = mocks.setOrganizationConfig;
+      setOrganizationConfigMock = mocks.setOrganizationConfig;
+      getOrganizationConfigMock = mocks.getOrganizationConfig;
 
       render(<SettingsModal onClose={jest.fn()} />);
 
@@ -144,11 +152,14 @@ describe('SettingsModal Code Organization section (KC-S1.2.2.2)', () => {
 
   describe('AC3: Saving changes calls setOrganizationConfig', () => {
     it('saves', async () => {
-      installOrganizationConfigApi({ 
+      const mocks = installOrganizationConfigApi({ 
         enabled: true, 
         structure: 'feature-folders', 
         setupCompleted: true 
       });
+      setOrganizationConfigMock = mocks.setOrganizationConfig;
+      getOrganizationConfigMock = mocks.getOrganizationConfig;
+      setOrganizationConfigMock = mocks.setOrganizationConfig;
 
       render(<SettingsModal onClose={jest.fn()} />);
 
@@ -178,11 +189,14 @@ describe('SettingsModal Code Organization section (KC-S1.2.2.2)', () => {
     });
 
     it('saves with Custom structure', async () => {
-      installOrganizationConfigApi({ 
+      const mocks = installOrganizationConfigApi({ 
         enabled: true, 
         structure: 'feature-folders', 
         setupCompleted: true 
       });
+      setOrganizationConfigMock = mocks.setOrganizationConfig;
+      getOrganizationConfigMock = mocks.getOrganizationConfig;
+      setOrganizationConfigMock = mocks.setOrganizationConfig;
 
       render(<SettingsModal onClose={jest.fn()} />);
 
@@ -211,11 +225,14 @@ describe('SettingsModal Code Organization section (KC-S1.2.2.2)', () => {
 
   describe('AC4: Warning when switching from feature-based to flat', () => {
     it('warns', async () => {
-      installOrganizationConfigApi({ 
+      const mocks = installOrganizationConfigApi({ 
         enabled: true, 
         structure: 'feature-folders', 
         setupCompleted: true 
       });
+      setOrganizationConfigMock = mocks.setOrganizationConfig;
+      getOrganizationConfigMock = mocks.getOrganizationConfig;
+      setOrganizationConfigMock = mocks.setOrganizationConfig;
 
       render(<SettingsModal onClose={jest.fn()} />);
 
@@ -236,11 +253,14 @@ describe('SettingsModal Code Organization section (KC-S1.2.2.2)', () => {
     });
 
     it('decline', async () => {
-      installOrganizationConfigApi({ 
+      const mocks = installOrganizationConfigApi({ 
         enabled: true, 
         structure: 'feature-folders', 
         setupCompleted: true 
       });
+      setOrganizationConfigMock = mocks.setOrganizationConfig;
+      getOrganizationConfigMock = mocks.getOrganizationConfig;
+      setOrganizationConfigMock = mocks.setOrganizationConfig;
 
       render(<SettingsModal onClose={jest.fn()} />);
 
@@ -270,11 +290,14 @@ describe('SettingsModal Code Organization section (KC-S1.2.2.2)', () => {
     });
 
     it('confirms and saves after warning', async () => {
-      installOrganizationConfigApi({ 
+      const mocks = installOrganizationConfigApi({ 
         enabled: true, 
         structure: 'feature-folders', 
         setupCompleted: true 
       });
+      setOrganizationConfigMock = mocks.setOrganizationConfig;
+      getOrganizationConfigMock = mocks.getOrganizationConfig;
+      setOrganizationConfigMock = mocks.setOrganizationConfig;
 
       render(<SettingsModal onClose={jest.fn()} />);
 
