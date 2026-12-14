@@ -26,19 +26,16 @@ export function resolvePortConfig(): PortConfig {
   
   // Parse KANVAS_PORT if set
   let preferredPort = DEFAULT_PORT;
-  let portSetExplicitly = false;
   if (process.env.KANVAS_PORT !== undefined) {
     const portValue = parseInt(process.env.KANVAS_PORT, 10);
     if (!isNaN(portValue) && portValue > 0 && portValue <= 65535) {
       preferredPort = portValue;
-      portSetExplicitly = true;
     }
   }
   
   // Handle KANVAS_PORT_RANGE if set
   let rangeStart = DEFAULT_RANGE_START;
   let rangeEnd = DEFAULT_RANGE_END;
-  let rangeSetExplicitly = false;
   
   if (process.env.KANVAS_PORT_RANGE !== undefined && process.env.KANVAS_PORT_RANGE.trim() !== '') {
     // Try to parse the range
@@ -51,18 +48,23 @@ export function resolvePortConfig(): PortConfig {
       if (!isNaN(start) && !isNaN(end) && start <= end && start > 0 && end <= 65535) {
         rangeStart = start;
         rangeEnd = end;
-        rangeSetExplicitly = true;
       }
     }
   }
   
-  // If range is set and preferred port is not within the range, constrain the port to the range
+  // The logic according to the story clarification:
+  // When KANVAS_PORT_RANGE is set AND the preferred port is outside the range,
+  // we should constrain the port to the range start (per AC2).
   let finalPort = preferredPort;
   
-  // If range is set, and the port is outside the range, we should use the range start
-  if (rangeSetExplicitly && (preferredPort < rangeStart || preferredPort > rangeEnd)) {
-    // If port is outside range, use the start of the range
-    finalPort = rangeStart;
+  // Check if range is explicitly set and port is outside the range
+  if (rangeStart !== DEFAULT_RANGE_START || rangeEnd !== DEFAULT_RANGE_END) {
+    // Range is explicitly set, so we need to constrain the port if it's outside the range
+    if (preferredPort < rangeStart) {
+      finalPort = rangeStart;
+    } else if (preferredPort > rangeEnd) {
+      finalPort = rangeStart;  // Constrain to range start when port is too high
+    }
   }
   
   return {
