@@ -12,6 +12,7 @@ import react from '@vitejs/plugin-react';
 import { resolve } from 'path';
 import detectPort from 'detect-port';
 import { cpSync, existsSync, mkdirSync } from 'fs';
+import { resolvePortConfig } from '@shared/kanvas-port-config';
 
 // Plugin to copy config files to dist during build
 function copyConfigPlugin() {
@@ -29,8 +30,8 @@ function copyConfigPlugin() {
   };
 }
 
-// Preferred port - will try this first, then find next available
-const PREFERRED_PORT = 5173;
+// Resolve port configuration from environment variables
+const { port: PREFERRED_PORT } = resolvePortConfig();
 
 export default defineConfig(async () => {
   // Find an available port starting from PREFERRED_PORT
