@@ -9,7 +9,10 @@
  * When KANVAS_PORT is set but KANVAS_PORT_RANGE is not set, 
  * the default range (5173-5183) is returned but the port is not constrained to it.
  * 
- * When KANVAS_PORT_RANGE is set, the chosen port must stay inside that range.
+ * When KANVAS_PORT_RANGE is set and KANVAS_PORT is outside the range,
+ * we should constrain the port to the range start.
+ * When KANVAS_PORT is set and KANVAS_PORT_RANGE is set, 
+ * the port must be within the range.
  * Malformed ranges fall back to defaults.
  */
 export interface PortConfig {
@@ -52,18 +55,14 @@ export function resolvePortConfig(): PortConfig {
     }
   }
   
-  // The logic according to the story clarification:
-  // When KANVAS_PORT_RANGE is set AND the preferred port is outside the range,
-  // we should constrain the port to the range start (per AC2).
+  // Apply range constraints if range is explicitly set
   let finalPort = preferredPort;
   
-  // Check if range is explicitly set and port is outside the range
+  // If the range was set explicitly and the port is outside the range, 
+  // constrain it to the range start (per AC2)
   if (rangeStart !== DEFAULT_RANGE_START || rangeEnd !== DEFAULT_RANGE_END) {
-    // Range is explicitly set, so we need to constrain the port if it's outside the range
-    if (preferredPort < rangeStart) {
+    if (preferredPort < rangeStart || preferredPort > rangeEnd) {
       finalPort = rangeStart;
-    } else if (preferredPort > rangeEnd) {
-      finalPort = rangeStart;  // Constrain to range start when port is too high
     }
   }
   

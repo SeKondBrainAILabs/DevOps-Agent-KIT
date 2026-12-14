@@ -5,6 +5,7 @@
  * Features:
  * - Dynamic port allocation: Automatically finds a free port on startup
  * - Falls back to ports 5173-5183 range if preferred port is busy
+ * - KANVAS_PORT environment variable controls which port to bind to
  */
 
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite';
@@ -12,7 +13,7 @@ import react from '@vitejs/plugin-react';
 import { resolve } from 'path';
 import detectPort from 'detect-port';
 import { cpSync, existsSync, mkdirSync } from 'fs';
-import { resolvePortConfig } from '@shared/kanvas-port-config';
+import { resolvePortConfig } from './shared/kanvas-port-config';
 
 // Plugin to copy config files to dist during build
 function copyConfigPlugin() {
