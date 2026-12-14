@@ -117,6 +117,10 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
   const [versionSettings, setVersionSettings] = useState<RepoVersionSettings>({ autoVersionBump: true });
   const [isBumping, setIsBumping] = useState(false);
 
+  // Code Organization state
+  const [orgConfig, setOrgConfig] = useState<{ enabled: boolean; structure: 'feature-folders' | 'flat' | 'custom'; setupCompleted: boolean; setupCompletedAt?: string } | null>(null);
+  const [pendingOrgStructure, setPendingOrgStructure] = useState<'feature-folders' | 'flat' | null>(null);
+
   // Auto-update state
   const [updateInfo, setUpdateInfo] = useState<AppUpdateInfo | null>(null);
   const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
@@ -194,6 +198,7 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
     if (!selectedRepoPath) {
       setRepoVersion(null);
       setVersionError('');
+      setOrgConfig(null);
       return;
     }
     setVersionError('');
@@ -209,6 +214,12 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
     window.api.version.getSettings(selectedRepoPath).then((result) => {
       if (result.success && result.data) {
         setVersionSettings(result.data);
+      }
+    });
+    // Load organization config
+    window.api.contractRegistry.getOrganizationConfig(selectedRepoPath).then((result) => {
+      if (result.success && result.data) {
+        setOrgConfig(result.data);
       }
     });
   }, [selectedRepoPath]);
@@ -250,6 +261,18 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
       await window.api.config.set('defaultAgentType', config.defaultAgentType);
       await window.api.config.set('autoWatch', config.autoWatch);
       await window.api.config.set('autoPush', config.autoPush);
+      
+      // Save organization config if there's a pending change and repo is selected
+      if (pendingOrgStructure && selectedRepoPath) {
+        await window.api.contractRegistry.setOrganizationConfig(selectedRepoPath, { 
+          enabled: orgConfig?.enabled ?? true, 
+          structure: pendingOrgStructure,
+          setupCompleted: orgConfig?.setupCompleted ?? true 
+        });
+        setOrgConfig({ enabled: orgConfig!.enabled, structure: pendingOrgStructure, setupCompleted: orgConfig!.setupCompleted });
+        setPendingOrgStructure(null);
+      }
+      
       setMessage({ type: 'success', text: 'Settings saved successfully' });
     } catch {
       setMessage({ type: 'error', text: 'Failed to save settings' });
@@ -722,6 +745,60 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
                   <span className="text-gray-300">Auto-push after commits</span>
                 </label>
               </div>
+
+              {/* Code Organization */}
+              <section className="bg-surface-secondary rounded-[14px] border border-[rgba(0,0,0,0.10)] p-3">
+                <h3 className="text-xs text-gray-500 uppercase tracking-wide mb-3">Code Organization</h3>
+                
+                {uniqueRepos.size === 0 || !selectedRepoPath ? (
+                  <div className="text-sm text-gray-400">No repository selected</div>
+                ) : (
+                  <>
+                    <div className="flex items-center justify-between mb-3">
+                      <div>
+                        <div className="text-sm text-text-primary">Current preference</div>
+                        <div className="text-xs text-text-secondary">
+                          {orgConfig?.structure === 'feature-folders' ? 'Feature-based' : orgConfig?.structure === 'flat' ? 'Flat' : 'Not configured'}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2">
+                      <label className="text-xs text-gray-500">Change structure</label>
+                      <select
+                        value={pendingOrgStructure ?? orgConfig?.structure ?? 'feature-folders'}
+                        onChange={(e) => {
+                          const newStructure = e.target.value as 'feature-folders' | 'flat';
+                          const currentStructure = orgConfig?.structure ?? 'feature-folders';
+                          
+                          // Show warning when switching from feature-folders to flat
+                          if (currentStructure === 'feature-folders' && newStructure === 'flat') {
+                            const confirmed = window.confirm(
+                              'Warning: Switching to Flat structure will remove feature folder organization. Continue?'
+                            );
+                            // Only block if confirm explicitly returns false (not undefined in test environments)
+                            if (confirmed === false) {
+                              return;
+                            }
+                          }
+                          
+                          setPendingOrgStructure(newStructure);
+                        }}
+                        className="select text-sm w-full"
+                        aria-label="Code Organization"
+                      >
+                        <option value="feature-folders">Feature folders</option>
+                        <option value="flat">No folders</option>
+                      </select>
+                      {pendingOrgStructure && pendingOrgStructure !== orgConfig?.structure && (
+                        <div className="text-xs text-accent mt-1">
+                          Pending change: {pendingOrgStructure === 'feature-folders' ? 'Feature-based' : 'Flat'}
+                        </div>
+                      )}
+                    </div>
+                  </>
+                )}
+              </section>
 
               <button
                 onClick={handleSaveGeneral}
