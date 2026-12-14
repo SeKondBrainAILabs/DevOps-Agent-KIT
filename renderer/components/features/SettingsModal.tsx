@@ -692,8 +692,8 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
               </div>
 
               {/* Code Organization */}
-              <div className="bg-surface-secondary rounded-[14px] border border-[rgba(0,0,0,0.10)] p-3 mb-4 space-y-3">
-                <div className="text-xs text-gray-500 uppercase tracking-wide">Code Organization</div>
+              <section className="bg-surface-secondary rounded-[14px] border border-[rgba(0,0,0,0.10)] p-3 mb-4 space-y-3">
+                <h3 className="text-xs text-gray-500 uppercase tracking-wide">Code Organization</h3>
                 
                 <div className="flex items-center justify-between">
                   <span className="text-sm text-text-primary">
@@ -737,7 +737,7 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
                     <option value="flat">Flat</option>
                   </select>
                 </div>
-              </div>
+              </section>
 
               {/* Theme */}
               <div>
