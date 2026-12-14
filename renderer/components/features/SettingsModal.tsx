@@ -117,6 +117,14 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
   const [versionSettings, setVersionSettings] = useState<RepoVersionSettings>({ autoVersionBump: true });
   const [isBumping, setIsBumping] = useState(false);
 
+  // Organization config state  
+  const [organizationConfig, setOrganizationConfig] = useState<{
+    enabled: boolean;
+    structure: 'feature-folders' | 'flat' | 'custom';
+    setupCompleted: boolean;
+    setupCompletedAt?: string;
+  } | null>(null);
+
   // Auto-update state
   const [updateInfo, setUpdateInfo] = useState<AppUpdateInfo | null>(null);
   const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
@@ -194,6 +202,7 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
     if (!selectedRepoPath) {
       setRepoVersion(null);
       setVersionError('');
+      setOrganizationConfig(null);
       return;
     }
     setVersionError('');
@@ -209,6 +218,15 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
     window.api.version.getSettings(selectedRepoPath).then((result) => {
       if (result.success && result.data) {
         setVersionSettings(result.data);
+      }
+    });
+    
+    // Fetch organization config
+    window.api.contractRegistry?.getOrganizationConfig(selectedRepoPath).then((result) => {
+      if (result.success && result.data) {
+        setOrganizationConfig(result.data);
+      } else {
+        setOrganizationConfig(null);
       }
     });
   }, [selectedRepoPath]);
@@ -250,6 +268,12 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
       await window.api.config.set('defaultAgentType', config.defaultAgentType);
       await window.api.config.set('autoWatch', config.autoWatch);
       await window.api.config.set('autoPush', config.autoPush);
+      
+      // Save organization config if it exists and has changed
+      if (selectedRepoPath && organizationConfig) {
+        await window.api.contractRegistry?.setOrganizationConfig(selectedRepoPath, organizationConfig);
+      }
+      
       setMessage({ type: 'success', text: 'Settings saved successfully' });
     } catch {
       setMessage({ type: 'error', text: 'Failed to save settings' });
@@ -664,6 +688,53 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
                       />
                     </div>
                   )}
+                </div>
+              </div>
+
+              {/* Code Organization */}
+              <div className="bg-surface-secondary rounded-[14px] border border-[rgba(0,0,0,0.10)] p-3 mb-4 space-y-3">
+                <div className="text-xs text-gray-500 uppercase tracking-wide">Code Organization</div>
+                
+                <div className="flex items-center justify-between">
+                  <span className="text-sm text-text-primary">
+                    Current Preference: <span className="font-medium">
+                      {(() => {
+                        if (!selectedRepoPath) return 'Loading...';
+                        if (organizationConfig?.structure === 'feature-folders') return 'Feature-based';
+                        if (organizationConfig?.structure === 'flat') return 'Flat';
+                        return 'Unknown';
+                      })()}
+                    </span>
+                  </span>
+                </div>
+
+                <div>
+                  <label className="label">Change Structure</label>
+                  <select
+                    value={organizationConfig?.structure || 'feature-folders'}
+                    onChange={(e) => {
+                      // Only update state for the UI, apply logic in save handler
+                      if (!organizationConfig) return;
+                      const newStructure = e.target.value as 'feature-folders' | 'flat' | 'custom';
+                      
+                      // Show warning when switching from feature-folders to flat
+                      if (organizationConfig.structure === 'feature-folders' && newStructure === 'flat') {
+                        if (!confirm('Warning: Switching from Feature-based to Flat structure will reorganize your repository and may affect existing workflows. Are you sure you want to proceed?')) {
+                          // Revert to original structure if user cancels
+                          return;
+                        }
+                      }
+                      
+                      const updatedConfig = { ...organizationConfig, structure: newStructure };
+                      setOrganizationConfig(updatedConfig);
+                    }}
+                    className="select"
+                    disabled={isSaving || !selectedRepoPath}
+                    aria-label="Code Organization"
+                  >
+                    <option value="feature-folders">Feature-based</option>
+                    <option value="flat">Flat</option>
+                  </select>
                 </div>
               </div>
 
