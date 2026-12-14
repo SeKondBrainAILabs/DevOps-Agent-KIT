@@ -79,10 +79,13 @@ describe('SettingsModal - Code Organization Section', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    mockUseAgentStore.mockImplementation(() => ({
-      reportedSessions: new Map([['s1', { sessionId: 's1', repoPath: '/test/repo', sessionData: {}, lastModified: new Date() }]]),
-      selectedSessionId: 's1',
-    }));
+    const mockSessions = new Map([['s1', { sessionId: 's1', repoPath: '/test/repo', sessionData: {}, lastModified: new Date() }]]);
+    mockUseAgentStore.mockImplementation((selector) => {
+      if (typeof selector === 'function') {
+        return selector({ reportedSessions: mockSessions, selectedSessionId: 's1' });
+      }
+      return null;
+    });
     createMinimalApi();
   });
 
