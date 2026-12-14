@@ -6,7 +6,7 @@
 import '@testing-library/jest-dom';
 import React from 'react';
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { SettingsModal } from '../../../renderer/components/features/SettingsModal';
 
@@ -100,7 +100,8 @@ describe('SettingsModal - Code Organization Section', () => {
       expect(screen.getByText(/code organization/i)).toBeInTheDocument();
 
       // Check for current preference display
-      expect(screen.getByText(/feature-based/i)).toBeInTheDocument();
+      const codeOrgSection = screen.getByRole('heading', { name: /code organization/i }).closest('section') || screen.getByRole('heading', { name: /code organization/i }).parentElement;
+    expect(within(codeOrgSection!).getByText(/feature-based/i)).toBeInTheDocument();
 
       // Check for a control to change the preference
       const select = screen.getByRole('combobox', { name: /code organization/i });
@@ -119,7 +120,8 @@ describe('SettingsModal - Code Organization Section', () => {
       render(<SettingsModal {...defaultProps} />);
       await waitFor(() => expect(screen.getByText(/code organization/i)).toBeInTheDocument(), { timeout: 5000 });
 
-      expect(screen.getByText(/feature-based/i)).toBeInTheDocument();
+      const codeOrgSection = screen.getByRole('heading', { name: /code organization/i }).closest('section') || screen.getByRole('heading', { name: /code organization/i }).parentElement;
+    expect(within(codeOrgSection!).getByText(/feature-based/i)).toBeInTheDocument();
     });
 
     it('should display "Flat" for flat structure', async () => {
@@ -132,7 +134,8 @@ describe('SettingsModal - Code Organization Section', () => {
       render(<SettingsModal {...defaultProps} />);
       await waitFor(() => expect(screen.getByText(/code organization/i)).toBeInTheDocument(), { timeout: 5000 });
 
-      expect(screen.getByText(/flat/i)).toBeInTheDocument();
+      const flatSection = screen.getByRole('heading', { name: /code organization/i }).closest('section') || screen.getByRole('heading', { name: /code organization/i }).parentElement;
+    expect(within(flatSection!).getByText(/flat/i)).toBeInTheDocument();
     });
   });
 
