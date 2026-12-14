@@ -721,6 +721,7 @@ export function SettingsModal({ onClose }: SettingsModalProps): React.ReactEleme
                       if (organizationConfig.structure === 'feature-folders' && newStructure === 'flat') {
                         if (!confirm('Warning: Switching from Feature-based to Flat structure will reorganize your repository and may affect existing workflows. Are you sure you want to proceed?')) {
                           // Revert to original structure if user cancels
+                          e.target.value = organizationConfig.structure;
                           return;
                         }
                       }
