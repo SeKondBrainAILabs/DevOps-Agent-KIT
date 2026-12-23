@@ -393,7 +393,7 @@ describe('useHarnessLive (KC-S2.1.12)', () => {
       const a = new Run('a', 'running', 'coding', START - 90 * MINUTE);
       const frames = a.frames.bind(a);
       const shift = (time: string) => new Date(Date.parse(time) + clock * 60 * MINUTE).toISOString();
-      a.frames = (cursor) => frames(cursor).map((f) => ({ ...f, timestamp: shift(f.timestamp) }));
+      a.frames = (cursor) => frames(cursor).map((f) => ({ ...f, timestamp: shift(f.timestamp), data: { ...f.data, timestamp: shift(f.timestamp) } }));
       a.say('phase.start', { phase: 'CODE' }, START - 80 * MINUTE);
       const server = serve(a, ...finished(5));
       const end = (at: number) => {
@@ -518,7 +518,7 @@ describe('useHarnessLive (KC-S2.1.12)', () => {
     // For the first one the clock of the harness is ten hours ahead of the app's.
     const frames = cut[0].frames.bind(cut[0]);
     const ahead = (time: string) => new Date(Date.parse(time) + 600 * MINUTE).toISOString();
-    cut[0].frames = (cursor) => frames(cursor).map((f) => ({ ...f, timestamp: ahead(f.timestamp) }));
+    cut[0].frames = (cursor) => frames(cursor).map((f) => ({ ...f, timestamp: ahead(f.timestamp), data: { ...f.data, timestamp: ahead(f.timestamp) } }));
     const many = serve(...finished(12), ...cut);
     const { result, ...older } = await follow();
     await pass(2 * MINUTE);
