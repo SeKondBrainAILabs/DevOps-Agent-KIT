@@ -334,6 +334,14 @@ describe('a change of one session', () => {
     expect(useAgentStore.getState().reportedSessions.size).toBe(2);
   });
 
+  it('a single session message that arrives before the stored list wins over it', async () => {
+    const session = makeInstance(1, { status: 'waiting' });
+    const win = await openWindow();
+    win.deliver([oldReplayMessages([{ ...session, status: 'closed' }])[0]]);
+    await win.answerList([session]);
+    expect(useAgentStore.getState().reportedSessions.get(session.sessionId)?.status).toBe('closed');
+  });
+
   it('single session and agent messages still work', async () => {
     const win = await openWindow();
     await win.answerList([makeInstance(1)]);
@@ -523,6 +531,15 @@ describe('a session deleted in the app', () => {
     main.setSessionPinned(instances[2].sessionId, true);
     await app.flush();
     expect(shown()).toEqual(left);
+  });
+
+  it('the Delete button removes the row of a session alone on its branch', async () => {
+    const instances = stored();
+    const main = service(copy(instances));
+    const app = await openApp(main);
+    await deleteInDetailView(instances[2].sessionId, app);
+    expect(main.listInstances().data!.map((i) => i.sessionId)).not.toContain(instances[2].sessionId);
+    expect(shown()).toEqual([`${instances[1].sessionId} idle`]);
   });
 
   it.each([
