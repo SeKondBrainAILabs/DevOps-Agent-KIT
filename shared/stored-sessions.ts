@@ -33,6 +33,9 @@ export function branchKey(at: { repoPath?: string; branchName?: string } | undef
  * `updated` is not a real change time, but the sidebar sorts on it. It rises by
  * 1 ms per entry and ends at `now`, so later instances still sort first although
  * the whole list is built within a few milliseconds.
+ *
+ * A damaged record without an agent type or repository path gets a stand-in, so
+ * that it cannot keep the whole list out of the window.
  */
 export function buildStoredSessionEntries(
   instances: AgentInstance[],
@@ -43,15 +46,16 @@ export function buildStoredSessionEntries(
   return stored.map((instance, index) => {
     const { config } = instance;
     const sessionId = instance.sessionId!;
-    const agentId = `kanvas-${config.agentType}-${sessionId.replace('sess_', '').slice(0, 8)}`;
-    const repoName = config.repoPath.replace(/\/+$/, '').split('/').pop() || '';
+    const agentType = config.agentType || 'custom';
+    const agentId = `kanvas-${agentType}-${sessionId.replace('sess_', '').slice(0, 8)}`;
+    const repoName = (config.repoPath || 'unknown').replace(/\/+$/, '').split('/').pop() || '';
     const updated = new Date(now - (stored.length - 1 - index)).toISOString();
 
     const session: SessionReport = {
       sessionId,
       agentId,
-      agentType: config.agentType,
-      task: config.taskDescription || config.branchName || `${config.agentType} session`,
+      agentType,
+      task: config.taskDescription || config.branchName || `${agentType} session`,
       branchName: config.branchName,
       baseBranch: (config.baseBranch || 'main').replace(/^origin\//, ''), // The branch this session was created from (merge target)
       // Only expose worktreePath when a real git worktree exists (distinct from repoPath).
@@ -83,8 +87,8 @@ export function buildStoredSessionEntries(
 
     const agent: ReportedAgent = {
       agentId,
-      agentType: config.agentType,
-      agentName: `${config.agentType.charAt(0).toUpperCase()}${config.agentType.slice(1)} (${repoName})`,
+      agentType,
+      agentName: `${agentType.charAt(0).toUpperCase()}${agentType.slice(1)} (${repoName})`,
       version: '1.0.0',
       pid,
       startedAt: instance.createdAt,
@@ -105,6 +109,8 @@ export function buildStoredSessionEntries(
  * The window shows one session per repo + branch, the last one it was told
  * about. So when a changed session is not the last stored one on its branch,
  * the last one is sent after it; alone, the older session would replace it.
+ * A changed session that is no longer in `all` was deleted: only the last one
+ * left on its branch is sent, because the deleted one may have hidden it.
  */
 export function instancesToReport(
   all: AgentInstance[],

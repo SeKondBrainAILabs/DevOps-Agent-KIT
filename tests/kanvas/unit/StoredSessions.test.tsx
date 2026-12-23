@@ -34,7 +34,10 @@ jest.mock('electron-store', () => ({
   },
 }));
 jest.mock('../../../electron/services/DatabaseService', () => ({
-  databaseService: { getSessionLimits: () => ({ maxConcurrentSessions: 100, maxSessionsPerRepo: 100, maxSubsessionDepth: 5 }) },
+  databaseService: {
+    getSessionLimits: () => (jest.requireActual('../../../shared/session-admission') as any).DEFAULT_SESSION_LIMITS,
+    purgeSessionTelemetry: () => {},
+  },
 }));
 jest.mock('execa', () => ({ execa: async () => ({ stdout: '  develop\n', stderr: '' }) }));
 // The logo is loaded through import.meta.url, which jest cannot parse here.
@@ -315,6 +318,136 @@ describe('a change of one session', () => {
     const state = useAgentStore.getState();
     expect(state.reportedSessions.get(messages[0].payload.sessionId)).toEqual(messages[0].payload);
     expect(state.agents.get(messages[1].payload.agentId)).toEqual(messages[1].payload);
+  });
+});
+
+describe('a deleted session', () => {
+  const onBranch = { config: { repoPath: '/repos/a', branchName: 'story/same' } };
+  /** The first session is closed with a kept worktree and hidden by the second, on the same branch. */
+  const threeSessions = () => [
+    makeInstance(1, { worktreePath: '/wt/same', ...onBranch }),
+    makeInstance(2, { status: 'waiting', ...onBranch }),
+    makeInstance(3, { status: 'waiting' }),
+  ];
+  const shown = () =>
+    Array.from(useAgentStore.getState().reportedSessions.values(), (s) => `${s.sessionId} ${s.status}`).sort();
+
+  it.each(['the message first', 'the delete dialog first', 'no delete dialog'])(
+    'gives its branch back to the session it hid (%s)',
+    async (order) => {
+      const instances = threeSessions();
+      const main = service(instances);
+      const win = await openWindow(<><Sidebar /><StatusBar /></>);
+      await win.answerList(instances);
+      expect(screen.queryByText(/worktree retained/)).toBeNull();
+      const dialogDone = () =>
+        act(() => useAgentStore.getState().removeReportedSession(instances[1].sessionId));
+
+      await main.deleteInstanceWithCleanup(instances[1].sessionId, {});
+      if (order === 'the delete dialog first') dialogDone();
+      win.deliver(takeSent());
+      if (order === 'the message first') dialogDone();
+
+      expect(shown()).toEqual([`${instances[0].sessionId} closed`, `${instances[2].sessionId} idle`]);
+      expect(screen.getByText(/1 closed · worktree retained/)).toBeInTheDocument();
+      expect(screen.getByText('2 sessions')).toBeInTheDocument();
+    }
+  );
+
+  it('gives its branch back too when it is a new session that got no worktree', async () => {
+    const instances = threeSessions().filter((_, n) => n !== 1);
+    const main = service(instances);
+    const win = await openWindow();
+    await win.answerList(instances);
+    Object.assign(main, {
+      validateRepository: async () => ({ success: true, data: { isValid: true, hasKanvasDir: true } }),
+      addRecentRepo: async () => undefined,
+      createWorktreeIfNeeded: async () => {
+        main.emitStoredSessions(); // the window loads while the worktree is made
+        return { status: 'failed', path: '/repos/a', warnings: [], error: 'no space' };
+      },
+    });
+    const created = await main.createInstance({
+      ...onBranch.config, agentType: 'claude', baseBranch: 'main',
+      taskDescription: 'New', rebaseFrequency: 'never', createdBy: 'mcp',
+    } as any);
+    expect(created.error?.code).toBe('WORKTREE_CREATE_FAILED');
+    win.deliver(takeSent());
+    expect(shown()).toEqual([`${instances[0].sessionId} closed`, `${instances[1].sessionId} idle`]);
+  });
+
+  it('sends nothing more when no other session is on its branch', async () => {
+    const instances = threeSessions();
+    const main = service(instances);
+    await main.deleteSessionById(instances[2].sessionId);
+    expect(takeSent()).toEqual([]);
+  });
+
+  it('leaves the shown session in place when it was the hidden one', async () => {
+    const instances = threeSessions();
+    const main = service(instances);
+    const win = await openWindow();
+    await win.answerList(instances);
+    await main.deleteSessionById(instances[0].sessionId);
+    win.deliver(takeSent());
+    expect(shown()).toEqual([`${instances[1].sessionId} idle`, `${instances[2].sessionId} idle`]);
+  });
+
+  it('does not come back when it goes while the stored list loads', async () => {
+    const instances = [makeInstance(1), makeInstance(2)];
+    const main = service(instances);
+    const win = await openWindow();
+    main.emitStoredSessions();
+    win.deliver(takeSent());
+
+    await main.deleteSessionById(instances[0].sessionId);
+    act(() => useAgentStore.getState().removeReportedSession(instances[0].sessionId));
+    await win.answerList(main.listInstances().data!);
+    expect(shown()).toEqual([`${instances[1].sessionId} closed`]);
+  });
+
+  it.each([1, 2, 3, 4, 5, 6, 7, 8])(
+    'and any other change leave the same sessions as a full replay after each (mix %i)',
+    async (seed) => {
+      const instances = variedInstances(40, seed);
+      const main = service(copy(instances));
+      const win = await openWindow();
+      await win.answerList(instances);
+      let expected = oldReplay(empty(), instances);
+      const contents = (state: SessionMaps) => endState(state).sessions.sort(([a], [b]) => (a < b ? -1 : 1));
+      const ids = instances.filter((i) => i.sessionId).map((i) => i.sessionId);
+
+      for (let step = 0; step < 25; step++) {
+        const id = ids[(step * 7 + seed) % ids.length];
+        if (step % 3 === 0) {
+          await main.deleteSessionById(id);
+          if (step % 2) {
+            act(() => useAgentStore.getState().removeReportedSession(id));
+            expected.reportedSessions.delete(id);
+          }
+        } else if (step % 3 === 1) main.markSessionClosed(id);
+        else main.setSessionPinned(id, true);
+        win.deliver(takeSent());
+        expected = oldReplay(expected, main.listInstances().data!);
+        expect(contents(useAgentStore.getState())).toEqual(contents(expected));
+      }
+    }
+  );
+});
+
+describe('a damaged stored session', () => {
+  it.each(['repoPath', 'agentType'])('without %s does not hide the others', async (field) => {
+    const instances = [makeInstance(1), makeInstance(2, { config: { [field]: undefined } }), makeInstance(3)];
+    const main = service(instances);
+    const win = await openWindow(<><Sidebar /><StatusBar /></>);
+    await win.answerList(instances);
+    expect(useAgentStore.getState().reportedSessions.size).toBe(3);
+
+    main.emitStoredSessions();
+    const sent = takeSent();
+    expect(sessionIds(sent)).toEqual(instances.map((i) => i.sessionId));
+    win.deliver(sent);
+    expect(screen.getByText('3 sessions')).toBeInTheDocument();
   });
 });
 

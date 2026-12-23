@@ -729,6 +729,8 @@ ${DEVOPS_KIT_DIR}/
       if (verdict.fatal) {
         this.instances.delete(id);
         this.saveInstances();
+        // The reserved slot may already have hidden an older session on this branch.
+        this.emitChangedSessions([instance]);
         return { success: false, error: verdict.error };
       }
 
@@ -3259,6 +3261,9 @@ ${DEVOPS_KIT_DIR}/
           win.webContents.send('session:closed', instance.sessionId);
         }
       }
+      // An older session on the same branch was hidden by this one. Send it, or
+      // its kept worktree stays out of the window until the next load.
+      this.emitChangedSessions([instance]);
 
       console.log(`[AgentInstanceService] Deleted instance ${instanceId} and session files`);
     }
@@ -4367,10 +4372,10 @@ ${DEVOPS_KIT_DIR}/
     this.sendSessions(Array.from(this.instances.values()));
   }
 
-  /** Send only the sessions that changed. */
+  /** Send only the sessions that changed. For a deleted one, the session that now holds its branch. */
   private emitChangedSessions(changed: AgentInstance[]): void {
-    if (changed.length === 0) return;
-    this.sendSessions(instancesToReport(Array.from(this.instances.values()), changed));
+    const instances = instancesToReport(Array.from(this.instances.values()), changed);
+    if (instances.length > 0) this.sendSessions(instances);
   }
 
   private sendSessions(instances: AgentInstance[]): void {
