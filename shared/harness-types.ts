@@ -240,6 +240,28 @@ export function boardColumns(runs: HarnessRun[]): Record<string, BoardCard[]> {
 }
 
 // ---------------------------------------------------------------------------
+// Which runs the board shows (KC-S2.1.8)
+// ---------------------------------------------------------------------------
+
+const UNFINISHED_RUN_STATUSES = ['running', 'decomposing', 'queued', 'paused', 'awaiting_approval'];
+
+export function isUnfinishedRun(status: string): boolean {
+  return UNFINISHED_RUN_STATUSES.includes(status);
+}
+
+/**
+ * The runs to show, newest first whatever order the list comes in: the newest
+ * maxRuns, and every older one that is not finished yet. Sorted by created_at,
+ * then run_id; a run without created_at counts as oldest.
+ */
+export function runsToShow(list: HarnessRunSummary[], maxRuns: number): HarnessRunSummary[] {
+  const newestFirst = (a: string, b: string) => (a < b ? 1 : a > b ? -1 : 0);
+  return [...list]
+    .sort((a, b) => newestFirst(a.created_at ?? '', b.created_at ?? '') || newestFirst(a.run_id, b.run_id))
+    .filter((run, i) => i < maxRuns || isUnfinishedRun(run.status));
+}
+
+// ---------------------------------------------------------------------------
 // Run stream (KC-S2.1.4)
 // ---------------------------------------------------------------------------
 
