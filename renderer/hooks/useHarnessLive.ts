@@ -246,7 +246,8 @@ function followHarness(show: (live: HarnessLive) => void): { refresh: () => void
   const readReply = async (run: Followed): Promise<boolean | null> => {
     let sentAt = 0;
     const { success, data } = await inTurn('reply ', run.id, () => {
-      sentAt = Date.now();
+      // It is younger than every event that is here, also when the clock of the harness is ahead.
+      sentAt = Math.max(Date.now(), Date.parse(lastEvent(run)?.timestamp ?? '') || 0);
       return ask((api) => api.getRun(run.id));
     });
     const first = !run.tried.reply;
