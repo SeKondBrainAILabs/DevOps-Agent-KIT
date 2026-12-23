@@ -6,8 +6,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   HARNESS_ERRORS,
+  isUnfinishedRun,
   lastCursor,
   mergeFrames,
+  runsToShow,
   type HarnessClusterStatus,
   type HarnessFrame,
   type HarnessRun,
@@ -25,45 +27,77 @@ function harnessApi() {
   return (window as any).api?.harness as Window['api']['harness'] | undefined;
 }
 
-/** Recent runs with their stories, re-read every pollMs. Keeps the last good runs while offline. */
+/**
+ * The newest runs and every unfinished one, with their stories, newest first. Polled every
+ * pollMs, but never while a load is still going. A finished run is read once, and again only
+ * when its list entry changes or on refresh. Keeps the last good runs while offline.
+ */
 export function useHarnessRuns(pollMs = 5000, maxRuns = 20) {
   const [state, setState] = useState<{ status: HarnessLoadState; error?: string; runs: HarnessRun[] }>({
     status: 'loading',
     runs: [],
   });
   const alive = useRef(true);
+  // The load still going, if any. A refresh takes its place, and what the older one reads is dropped.
+  const open = useRef<symbol | null>(null);
+  // Finished runs already read, each with the list entry it was read for.
+  const finished = useRef(new Map<string, { entry: string; run: HarnessRun }>());
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (rereadFinished: boolean) => {
     const api = harnessApi();
     if (!api) {
       setState({ status: 'unconfigured', error: 'KIT Harness client is not available', runs: [] });
       return;
     }
-    const list = await api.listRuns();
-    if (!alive.current) return;
-    if (!list.success) {
-      const error = list.error?.message;
-      setState((s) => ({ status: loadStateFor(list.error?.code), error, runs: s.runs }));
-      return;
+    const mine = Symbol('load');
+    open.current = mine;
+    const dropped = () => !alive.current || open.current !== mine;
+    try {
+      const list = await api.listRuns();
+      if (dropped()) return;
+      if (!list.success) {
+        const error = list.error?.message;
+        setState((s) => ({ status: loadStateFor(list.error?.code), error, runs: s.runs }));
+        return;
+      }
+      const details = await Promise.all(
+        runsToShow(list.data ?? [], maxRuns).map(async (summary) => {
+          const entry = JSON.stringify(summary);
+          const known = finished.current.get(summary.run_id);
+          if (known?.entry === entry && !rereadFinished) return { summary, entry, run: known.run };
+          const res = await api.getRun(summary.run_id);
+          return { summary, entry, run: res.success ? res.data : undefined };
+        }),
+      );
+      if (dropped()) return;
+      const runs: HarnessRun[] = [];
+      finished.current.clear();
+      for (const { summary, entry, run } of details) {
+        if (!run) continue;
+        runs.push(run);
+        if (!isUnfinishedRun(summary.status)) finished.current.set(summary.run_id, { entry, run });
+      }
+      setState({ status: 'ready', runs });
+    } finally {
+      if (open.current === mine) open.current = null;
     }
-    const recent = (list.data ?? []).slice(-maxRuns);
-    const details = await Promise.all(recent.map((r) => api.getRun(r.run_id)));
-    if (!alive.current) return;
-    const runs = details.filter((r) => r.success && r.data).map((r) => r.data as HarnessRun);
-    setState({ status: 'ready', runs });
   }, [maxRuns]);
+
+  const refresh = useCallback(() => load(true), [load]);
 
   useEffect(() => {
     alive.current = true;
-    void load();
-    const timer = setInterval(() => void load(), pollMs);
+    void load(false);
+    const timer = setInterval(() => {
+      if (!open.current) void load(false);
+    }, pollMs);
     return () => {
       alive.current = false;
       clearInterval(timer);
     };
   }, [load, pollMs]);
 
-  return { ...state, refresh: load };
+  return { ...state, refresh };
 }
 
 /**
