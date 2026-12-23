@@ -152,6 +152,7 @@ export const IPC = {
   AGENT_HEARTBEAT: 'agent:heartbeat',
   AGENT_STATUS_CHANGED: 'agent:status-changed',
   SESSION_REPORTED: 'session:reported',
+  SESSIONS_REPORTED: 'sessions:reported', // several stored sessions with their agents, in order
   ACTIVITY_REPORTED: 'activity:reported',
 
   // ==========================================================================
@@ -770,6 +771,7 @@ export const EVENT_CHANNELS = [
   IPC.AGENT_HEARTBEAT,
   IPC.AGENT_STATUS_CHANGED,
   IPC.SESSION_REPORTED,
+  IPC.SESSIONS_REPORTED,
   IPC.ACTIVITY_REPORTED,
   IPC.INSTANCE_STATUS_CHANGED,
   // Analysis events
