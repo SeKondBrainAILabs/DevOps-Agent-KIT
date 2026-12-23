@@ -591,6 +591,7 @@ ${DEVOPS_KIT_DIR}/
      */
     opts: { isRestart?: boolean } = {}
   ): Promise<IpcResult<AgentInstance>> {
+    let reservedId: string | undefined;
     try {
       // Normalize baseBranch — strip any remote-tracking prefix so git ops never
       // double up (e.g. 'origin/main' → 'main').
@@ -649,6 +650,7 @@ ${DEVOPS_KIT_DIR}/
       }
 
       const { id, sessionId } = reservation.data;
+      reservedId = id;
 
       // Generate instructions
       const instructionVars: InstructionVars = {
@@ -853,6 +855,10 @@ ${DEVOPS_KIT_DIR}/
 
       return { success: true, data: instance };
     } catch (error) {
+      // The reserved record stays stored, so show it: the user can only delete
+      // it (and a worktree it may already have) when it is in the window.
+      const reserved = reservedId && this.instances.get(reservedId);
+      if (reserved) this.emitChangedSessions([reserved]);
       return {
         success: false,
         error: {

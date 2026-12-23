@@ -495,6 +495,18 @@ function SessionRow({
     setShowDeleteDialog(true);
   };
 
+  // Delete the stored session too. Without that the main process keeps it, and
+  // it comes back at the next window load.
+  const handleDeleteAfterMerge = async (): Promise<void> => {
+    try {
+      const result = await window.api?.instance?.deleteSession?.(session.sessionId, session.repoPath);
+      if (result?.success) removeReportedSession(session.sessionId);
+      else console.error('Failed to delete session after merge:', result?.error);
+    } catch (error) {
+      console.error('Failed to delete session after merge:', error);
+    }
+  };
+
   return (
     <>
       <div
@@ -575,9 +587,7 @@ function SessionRow({
           // GitHub Action / tag-push panel. Closing happens via onClose when
           // they explicitly dismiss.
         }}
-        onDeleteSession={() => {
-          removeReportedSession(session.sessionId);
-        }}
+        onDeleteSession={handleDeleteAfterMerge}
       />
 
       {showDeleteDialog && (

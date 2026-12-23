@@ -191,3 +191,43 @@ export function fakeWindowApi(list: () => Promise<any>) {
     deliver: ({ channel, payload }: Message) => listeners.get(channel)?.(copy(payload)),
   };
 }
+
+/**
+ * window.api for the whole App on the real service. Deletes go to the same
+ * service calls as in electron/ipc/index.ts. A merge succeeds. Everything the
+ * test does not care about answers "not successful".
+ */
+export function fakeAppApi(main: any, over: Record<string, any> = {}) {
+  const { api, deliver } = fakeWindowApi(async () => copy(main.listInstances()));
+  const known: Record<string, any> = {
+    ...api,
+    app: { getVersion: async () => '0.0.0' },
+    config: { get: async () => ({ success: true, data: true }) },
+    merge: {
+      preview: async () => ({
+        success: true,
+        data: { canMerge: true, hasConflicts: false, conflictingFiles: [], filesChanged: [], commitCount: 1, aheadBy: 1, behindBy: 0 },
+      }),
+      execute: async () => ({ success: true, data: { success: true, message: 'Merged' } }),
+    },
+    instance: {
+      ...api.instance,
+      delete: async (instanceId: string) => main.deleteInstance(instanceId),
+      deleteSession: async (sessionId: string, repoPath?: string) => main.deleteSessionById(sessionId, repoPath),
+      ...over.instance,
+    },
+  };
+  const namespace = (own: Record<string, any> = {}) =>
+    new Proxy(own, {
+      get: (target, name: string) =>
+        name in target ? target[name] : /^on[A-Z]/.test(name) ? () => () => {} : async () => ({ success: false }),
+    });
+  const namespaces = new Map<string, any>();
+  const whole = new Proxy({}, {
+    get: (_target, name: string) => {
+      if (!namespaces.has(name)) namespaces.set(name, namespace(known[name]));
+      return namespaces.get(name);
+    },
+  });
+  return { api: whole, deliver };
+}
