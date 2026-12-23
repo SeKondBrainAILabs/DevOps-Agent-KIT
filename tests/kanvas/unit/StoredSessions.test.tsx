@@ -10,7 +10,7 @@
 import '@testing-library/jest-dom';
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 
 const mockSent: { channel: string; payload: any }[] = [];
 const mockStored: { instances: any[] } = { instances: [] };
@@ -42,7 +42,13 @@ jest.mock('../../../electron/services/DatabaseService', () => ({
 jest.mock('execa', () => ({ execa: async () => ({ stdout: '  develop\n', stderr: '' }) }));
 // The logo is loaded through import.meta.url, which jest cannot parse here.
 jest.mock('../../../renderer/components/ui/KITMark', () => ({ KITMarkContainer: () => null }));
+jest.mock('../../../renderer/components/ui/KanvasLogo', () => ({ KanvasLogo: () => null }));
+jest.mock('../../../renderer/components/ui/HomeArtefactLeft', () => ({ HomeArtefactLeft: () => null }));
+jest.mock('react-markdown', () => ({ __esModule: true, default: () => null }));
+jest.mock('remark-gfm', () => ({ __esModule: true, default: () => null }));
 
+import App from '../../../renderer/App';
+import { useUIStore } from '../../../renderer/store/uiStore';
 import { AgentInstanceService } from '../../../electron/services/AgentInstanceService';
 import { useAgentSubscription } from '../../../renderer/hooks/useAgentSubscription';
 import { useAgentStore } from '../../../renderer/store/agentStore';
@@ -51,6 +57,7 @@ import { StatusBar } from '../../../renderer/components/layouts/StatusBar';
 import {
   copy,
   endState,
+  fakeAppApi,
   fakeWindowApi,
   makeInstance,
   manyInstances,
@@ -260,6 +267,23 @@ describe('a change of one session', () => {
     expect(sent[0].worktreePath).toBeUndefined();
   });
 
+  it('a session whose creation breaks off half-way is shown, because it stays stored', async () => {
+    const main = service([makeInstance(1)]);
+    Object.assign(main, {
+      validateRepository: async () => ({ success: true, data: { isValid: true, hasKanvasDir: true } }),
+      addRecentRepo: async () => undefined,
+      createWorktreeIfNeeded: async () => { throw new Error('disk error'); },
+    });
+    const created = await main.createInstance({
+      repoPath: '/repos/new', agentType: 'claude', branchName: 'new', baseBranch: 'main',
+      taskDescription: 'New', rebaseFrequency: 'never', createdBy: 'ui',
+    } as any);
+    expect(created.error?.code).toBe('CREATE_ERROR');
+    const stored = main.listInstances().data!;
+    expect(stored).toHaveLength(2);
+    expect(sessionIds(takeSent())).toEqual([stored[1].sessionId]);
+  });
+
   it('the startup reaper sends only the sessions it closed', () => {
     const instances = [
       makeInstance(1),
@@ -433,6 +457,85 @@ describe('a deleted session', () => {
       }
     }
   );
+});
+
+describe('a session deleted in the app', () => {
+  /** S1 hides S0, which is closed with a kept worktree on the same branch. S2 is a bystander. */
+  const stored = () => {
+    const onBranch = { config: { repoPath: '/repos/a', branchName: 'story/one' } };
+    return [
+      makeInstance(0, { worktreePath: '/wt/one', ...onBranch }),
+      makeInstance(1, { status: 'waiting', worktreePath: '/wt/one', ...onBranch }),
+      makeInstance(2, { status: 'waiting', worktreePath: '/wt/2', config: { repoPath: '/repos/b' } }),
+    ];
+  };
+  const shown = () =>
+    Array.from(useAgentStore.getState().reportedSessions.values(), (s) => `${s.sessionId} ${s.status}`).sort();
+
+  /** The real App on the real service. `flush` lets every pending answer and message arrive. */
+  async function openApp(main: AgentInstanceService, over: Record<string, any> = {}) {
+    const { api, deliver } = fakeAppApi(main, over);
+    (window as any).api = api;
+    useUIStore.setState({ ...useUIStore.getInitialState(), mainView: 'dashboard' }, true);
+    const flush = async () => {
+      for (let i = 0; i < 5; i++) {
+        await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+        for (const message of takeSent()) act(() => deliver(message));
+      }
+    };
+    await act(async () => { render(<App />); });
+    await flush();
+    const click = async (element: HTMLElement) => {
+      fireEvent.click(element);
+      await flush();
+    };
+    return { flush, click };
+  }
+
+  const deleteInDetailView = async (id: string, { flush, click }: Awaited<ReturnType<typeof openApp>>) => {
+    act(() => useAgentStore.getState().setSelectedSession(id));
+    await flush();
+    await click(within(screen.getByRole('main')).getByTitle('Delete session'));
+    await click(screen.getByTitle('Click again to confirm'));
+  };
+  const mergeFromSidebar = async (_id: string, { click }: Awaited<ReturnType<typeof openApp>>) => {
+    const row = screen.getByTitle(/story\/one/);
+    await click(within(row).getByTitle('Merge to main'));
+    await click(screen.getByText('Continue'));
+    await click(screen.getByText('Execute Merge'));
+    await click(screen.getByText('Close'));
+  };
+
+  it.each([
+    ['the Delete button of the detail view', deleteInDetailView],
+    ['a merge that also removes the session', mergeFromSidebar],
+  ])('%s deletes it for real and shows the session it hid', async (_name, remove) => {
+    const instances = stored();
+    const main = service(copy(instances));
+    const app = await openApp(main);
+    expect(shown()).toEqual([`${instances[1].sessionId} idle`, `${instances[2].sessionId} idle`]);
+
+    await remove(instances[1].sessionId, app);
+    const left = [`${instances[0].sessionId} closed`, `${instances[2].sessionId} idle`];
+    expect(main.listInstances().data!.map((i) => i.sessionId)).toEqual([instances[0].sessionId, instances[2].sessionId]);
+    expect(shown()).toEqual(left);
+
+    main.setSessionPinned(instances[2].sessionId, true);
+    await app.flush();
+    expect(shown()).toEqual(left);
+  });
+
+  it.each([
+    ['the Delete button of the detail view', deleteInDetailView],
+    ['a merge that also removes the session', mergeFromSidebar],
+  ])('stays in the window when the main process cannot delete it (%s)', async (_name, remove) => {
+    const instances = stored();
+    const main = service(copy(instances));
+    const refuse = async () => ({ success: false, error: { code: 'X', message: 'no' } });
+    const app = await openApp(main, { instance: { delete: refuse, deleteSession: refuse } });
+    await remove(instances[1].sessionId, app);
+    expect(shown()).toEqual([`${instances[1].sessionId} idle`, `${instances[2].sessionId} idle`]);
+  });
 });
 
 describe('a damaged stored session', () => {
