@@ -6,11 +6,90 @@
 
 import { create } from 'zustand';
 import type { AgentInfo, SessionReport, AgentActivityReport } from '../../shared/agent-protocol';
+import { branchKey } from '../../shared/stored-sessions';
 
 interface RegisteredAgent extends AgentInfo {
   isAlive: boolean;
   sessions: string[];
   lastHeartbeat?: string;
+}
+
+/** What a session or agent message carries. The session applies first, then the agent. */
+export interface AgentReport {
+  session?: SessionReport;
+  agent?: RegisteredAgent;
+}
+
+/**
+ * Apply reports in order on one copy of the maps. The result is the same as one
+ * store update per report, without copying and scanning every session each time.
+ */
+function applyReports(
+  state: AgentState,
+  reports: AgentReport[]
+): Pick<AgentState, 'reportedSessions' | 'agents'> {
+  const reportedSessions = new Map(state.reportedSessions);
+  const agents = new Map(state.agents);
+
+  // Which sessions sit on the branches being reported. Only those are indexed,
+  // so one report stays cheap with thousands of sessions present.
+  const branches = new Set(reports.map((r) => r.session?.branchName));
+  const idsByBranch = new Map<string, Set<string>>();
+  const index = (session: SessionReport) => {
+    const key = branchKey(session);
+    if (!key) return;
+    const ids = idsByBranch.get(key);
+    if (ids) ids.add(session.sessionId);
+    else idsByBranch.set(key, new Set([session.sessionId]));
+  };
+  for (const session of reportedSessions.values()) {
+    if (branches.has(session.branchName)) index(session);
+  }
+
+  for (const { session, agent: registered } of reports) {
+    if (session) {
+      // Dedupe by repo + branch. A "Restart" creates a brand-new sessionId that
+      // reuses the same branch; without this we'd show two rows on the same branch
+      // (e.g. "1-31eb" and "2-31eb"). Two live sessions on one branch is invalid
+      // anyway — git can't check out a branch in two worktrees — so drop any prior
+      // session on the same repo+branch and keep the one being added (the newest).
+      const key = branchKey(session);
+      for (const sid of (key && idsByBranch.get(key)) || []) {
+        if (sid === session.sessionId) continue;
+        const stale = reportedSessions.get(sid)!;
+        reportedSessions.delete(sid);
+        idsByBranch.get(key!)!.delete(sid);
+        // Also drop the stale id from its agent's session list.
+        const staleAgent = agents.get(stale.agentId);
+        if (staleAgent) {
+          agents.set(stale.agentId, {
+            ...staleAgent,
+            sessions: staleAgent.sessions.filter((s) => s !== sid),
+          });
+        }
+      }
+
+      // A session reported again on another branch leaves its old one.
+      const previousKey = branchKey(reportedSessions.get(session.sessionId));
+      if (previousKey && previousKey !== key) {
+        idsByBranch.get(previousKey)?.delete(session.sessionId);
+      }
+      reportedSessions.set(session.sessionId, session);
+      index(session);
+
+      // Update agent's session list
+      const agent = agents.get(session.agentId);
+      if (agent && !agent.sessions.includes(session.sessionId)) {
+        agents.set(session.agentId, {
+          ...agent,
+          sessions: [...agent.sessions, session.sessionId],
+        });
+      }
+    }
+    if (registered) agents.set(registered.agentId, registered);
+  }
+
+  return { reportedSessions, agents };
 }
 
 export interface AgentState {
@@ -32,6 +111,8 @@ export interface AgentState {
   updateAgentStatus: (agentId: string, isAlive: boolean, lastHeartbeat?: string) => void;
   updateAgentHeartbeat: (agentId: string, timestamp: string) => void;
 
+  /** Apply many session and agent reports, in order, as one store update. */
+  addReports: (reports: AgentReport[]) => void;
   addReportedSession: (session: SessionReport) => void;
   removeReportedSession: (sessionId: string) => void;
   updateReportedSession: (sessionId: string, updates: Partial<SessionReport>) => void;
@@ -113,47 +194,9 @@ export const useAgentStore = create<AgentState>((set) => ({
       return { agents: newAgents };
     }),
 
-  addReportedSession: (session) =>
-    set((state) => {
-      const newSessions = new Map(state.reportedSessions);
-      const newAgents = new Map(state.agents);
+  addReports: (reports) => set((state) => applyReports(state, reports)),
 
-      // Dedupe by repo + branch. A "Restart" creates a brand-new sessionId that
-      // reuses the same branch; without this we'd show two rows on the same branch
-      // (e.g. "1-31eb" and "2-31eb"). Two live sessions on one branch is invalid
-      // anyway — git can't check out a branch in two worktrees — so drop any prior
-      // session on the same repo+branch and keep the one being added (the newest).
-      if (session.branchName && session.repoPath) {
-        for (const [sid, existing] of state.reportedSessions) {
-          if (sid !== session.sessionId &&
-              existing.branchName === session.branchName &&
-              existing.repoPath === session.repoPath) {
-            newSessions.delete(sid);
-            // Also drop the stale id from its agent's session list.
-            const staleAgent = newAgents.get(existing.agentId);
-            if (staleAgent) {
-              newAgents.set(existing.agentId, {
-                ...staleAgent,
-                sessions: staleAgent.sessions.filter((s) => s !== sid),
-              });
-            }
-          }
-        }
-      }
-
-      newSessions.set(session.sessionId, session);
-
-      // Update agent's session list
-      const agent = newAgents.get(session.agentId);
-      if (agent && !agent.sessions.includes(session.sessionId)) {
-        newAgents.set(session.agentId, {
-          ...agent,
-          sessions: [...agent.sessions, session.sessionId],
-        });
-      }
-
-      return { reportedSessions: newSessions, agents: newAgents };
-    }),
+  addReportedSession: (session) => set((state) => applyReports(state, [{ session }])),
 
   removeReportedSession: (sessionId) =>
     set((state) => {

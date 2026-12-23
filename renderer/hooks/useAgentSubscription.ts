@@ -5,7 +5,8 @@
  */
 
 import { useEffect } from 'react';
-import { useAgentStore } from '../store/agentStore';
+import { useAgentStore, type AgentReport } from '../store/agentStore';
+import { buildStoredSessionEntries } from '../../shared/stored-sessions';
 
 export function useAgentSubscription(): void {
   const {
@@ -14,6 +15,7 @@ export function useAgentSubscription(): void {
     removeAgent,
     updateAgentStatus,
     updateAgentHeartbeat,
+    addReports,
     addReportedSession,
     removeReportedSession,
     addActivity,
@@ -36,6 +38,11 @@ export function useAgentSubscription(): void {
       console.error('Failed to load agents:', err);
     });
 
+    // Reports that arrive while the stored list below is still on its way. That
+    // list can be older than they are (a session closed in between), so they are
+    // applied again after it, in the same store update.
+    let early: AgentReport[] | null = [];
+
     // Load persisted Kanvas instances and populate sessions from the store.
     // This eliminates the race condition where emitStoredSessions() fires
     // before the renderer's event listeners are ready (S9N-925 fix).
@@ -43,46 +50,18 @@ export function useAgentSubscription(): void {
       try {
         const result = await window.api?.instance?.list?.();
         if (result?.success && result.data) {
-          for (const inst of result.data) {
-            if (!inst.sessionId) continue;
-            const shortId = inst.sessionId.replace('sess_', '').slice(0, 8);
-            const agentId = `kanvas-${inst.config.agentType}-${shortId}`;
-            const repoName = inst.config.repoPath?.split('/').pop() || 'unknown';
-
-            addAgent({
-              agentId,
-              agentType: inst.config.agentType,
-              agentName: `${inst.config.agentType.charAt(0).toUpperCase()}${inst.config.agentType.slice(1)} (${repoName})`,
-              version: '1.0.0',
-              pid: 0,
-              startedAt: inst.createdAt,
-              repoPath: inst.config.repoPath,
-              capabilities: ['code-generation', 'file-editing'],
-              sessions: [inst.sessionId],
-              lastHeartbeat: new Date().toISOString(),
-              isAlive: inst.status === 'running' || inst.status === 'active',
-            });
-
-            addReportedSession({
-              sessionId: inst.sessionId,
-              agentId,
-              agentType: inst.config.agentType,
-              task: inst.config.taskDescription || inst.config.branchName || `${inst.config.agentType} session`,
-              branchName: inst.config.branchName,
-              baseBranch: inst.config.baseBranch,
-              worktreePath: inst.worktreePath || inst.config.repoPath,
-              repoPath: inst.config.repoPath,
-              status: inst.status === 'running' ? 'active' : 'idle',
-              created: inst.createdAt,
-              updated: new Date().toISOString(),
-              commitCount: 0,
-            });
-          }
+          // A session that is gone from the store by now was removed again.
+          const { reportedSessions } = useAgentStore.getState();
+          const stillThere = (early ?? []).filter(
+            ({ session }) => !session || reportedSessions.has(session.sessionId)
+          );
+          addReports([...buildStoredSessionEntries(result.data, 0), ...stillThere]);
           console.log(`[useAgentSubscription] Loaded ${result.data.length} stored instance(s)`);
         }
       } catch (err) {
         console.error('Failed to load stored instances:', err);
       } finally {
+        early = null;
         setInitialized(true);
       }
     };
@@ -90,6 +69,7 @@ export function useAgentSubscription(): void {
 
     // Subscribe to agent registered events
     const unsubRegistered = window.api.agent.onRegistered((agent) => {
+      early?.push({ agent });
       addAgent(agent);
     });
 
@@ -111,7 +91,15 @@ export function useAgentSubscription(): void {
     // Subscribe to session reported events
     const unsubSessionReported = window.api.agent.onSessionReported((session) => {
       console.log('[useAgentSubscription] Session reported:', session);
+      early?.push({ session });
       addReportedSession(session);
+    });
+
+    // Subscribe to stored sessions: all of them at window load, then only the
+    // ones that changed. One message is one store update.
+    const unsubSessionsReported = window.api.agent.onSessionsReported((entries) => {
+      if (early) early = early.concat(entries);
+      addReports(entries);
     });
 
     // Subscribe to activity reported events (from external agents)
@@ -139,6 +127,7 @@ export function useAgentSubscription(): void {
       unsubHeartbeat();
       unsubStatusChanged();
       unsubSessionReported();
+      unsubSessionsReported();
       unsubActivityReported();
       unsubLogEntry?.();
     };
@@ -148,6 +137,7 @@ export function useAgentSubscription(): void {
     removeAgent,
     updateAgentStatus,
     updateAgentHeartbeat,
+    addReports,
     addReportedSession,
     removeReportedSession,
     addActivity,

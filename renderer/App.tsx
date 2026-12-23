@@ -235,7 +235,10 @@ export default function App(): React.ReactElement {
   // Handle session deletion
   const handleDeleteSession = async (sessionId: string): Promise<void> => {
     try {
-      const result = await window.api.instance?.delete?.(sessionId);
+      // By session id: `instance.delete` takes an instance id and answers
+      // "success" for any other id without deleting anything.
+      const repoPath = useAgentStore.getState().reportedSessions.get(sessionId)?.repoPath;
+      const result = await window.api.instance?.deleteSession?.(sessionId, repoPath);
       if (result?.success) {
         removeReportedSession(sessionId);
         setSelectedSession(null);

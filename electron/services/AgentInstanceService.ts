@@ -62,7 +62,6 @@ import type {
   IpcResult,
   RepoEntry,
   RepoRole,
-  SessionStatus,
 } from '../../shared/types';
 
 function generateAgentPrompt(agentType: AgentType, vars: InstructionVars): string | undefined {
@@ -71,7 +70,9 @@ function generateAgentPrompt(agentType: AgentType, vars: InstructionVars): strin
   return undefined;
 }
 import { generateSecondaryBranchName } from '../../shared/types';
-import { isActiveInstance, isRunningInstance, INACTIVE_INSTANCE_STATUSES } from '../../shared/instance-status';
+import { isActiveInstance, isRunningInstance } from '../../shared/instance-status';
+import { buildStoredSessionEntries, instancesToReport } from '../../shared/stored-sessions';
+import { IPC } from '../../shared/ipc-channels';
 import { planEnvSymlink } from '../../shared/env-symlink-plan';
 import { symlink, lstat } from 'fs/promises';
 import type { TerminalLogService } from './TerminalLogService';
@@ -590,6 +591,7 @@ ${DEVOPS_KIT_DIR}/
      */
     opts: { isRestart?: boolean } = {}
   ): Promise<IpcResult<AgentInstance>> {
+    let reservedId: string | undefined;
     try {
       // Normalize baseBranch — strip any remote-tracking prefix so git ops never
       // double up (e.g. 'origin/main' → 'main').
@@ -648,6 +650,7 @@ ${DEVOPS_KIT_DIR}/
       }
 
       const { id, sessionId } = reservation.data;
+      reservedId = id;
 
       // Generate instructions
       const instructionVars: InstructionVars = {
@@ -728,6 +731,8 @@ ${DEVOPS_KIT_DIR}/
       if (verdict.fatal) {
         this.instances.delete(id);
         this.saveInstances();
+        // The reserved slot may already have hidden an older session on this branch.
+        this.emitChangedSessions([instance]);
         return { success: false, error: verdict.error };
       }
 
@@ -786,6 +791,9 @@ ${DEVOPS_KIT_DIR}/
 
       // Emit status change event
       this.emitStatusChange(instance);
+      // createSessionFile reports an in-place session as if it had a worktree.
+      // Send the stored form too; only a full replay used to correct the row.
+      this.emitChangedSessions([instance]);
 
       console.log(`[AgentInstanceService] Created agent instance ${id} for ${config.agentType}`);
       console.log(`[AgentInstanceService] Agent should work in: ${workingDirectory}`);
@@ -847,6 +855,10 @@ ${DEVOPS_KIT_DIR}/
 
       return { success: true, data: instance };
     } catch (error) {
+      // The reserved record stays stored, so show it: the user can only delete
+      // it (and a worktree it may already have) when it is in the window.
+      const reserved = reservedId && this.instances.get(reservedId);
+      if (reserved) this.emitChangedSessions([reserved]);
       return {
         success: false,
         error: {
@@ -2712,6 +2724,7 @@ ${DEVOPS_KIT_DIR}/
    */
   reapOrphanInstances(): number {
     let reaped = 0;
+    const reapedInstances: AgentInstance[] = [];
     const reapedDetails: Array<{ id: string; sessionId: string; reason: string; path: string }> = [];
     for (const instance of this.instances.values()) {
       if (instance.status === 'completed' || instance.status === 'failed' || instance.status === 'closed') continue;
@@ -2748,6 +2761,7 @@ ${DEVOPS_KIT_DIR}/
       if (allGone) {
         instance.status = 'closed';
         reaped++;
+        reapedInstances.push(instance);
         reapedDetails.push({
           id: instance.id,
           sessionId: instance.sessionId || '(none)',
@@ -2758,6 +2772,8 @@ ${DEVOPS_KIT_DIR}/
     }
     if (reaped > 0) {
       this.saveInstances();
+      // The startup pass can end after the window has loaded its sessions.
+      this.emitChangedSessions(reapedInstances);
       console.warn(
         `[AgentInstanceService] Reaped ${reaped} orphan instance(s) whose worktree was removed off-app and could not be repaired:\n` +
           reapedDetails.map(d => `  - ${d.id} (${d.sessionId}) [${d.reason}] -> ${d.path}`).join('\n')
@@ -3251,6 +3267,9 @@ ${DEVOPS_KIT_DIR}/
           win.webContents.send('session:closed', instance.sessionId);
         }
       }
+      // An older session on the same branch was hidden by this one. Send it, or
+      // its kept worktree stays out of the window until the next load.
+      this.emitChangedSessions([instance]);
 
       console.log(`[AgentInstanceService] Deleted instance ${instanceId} and session files`);
     }
@@ -3909,31 +3928,8 @@ ${DEVOPS_KIT_DIR}/
         }
       }
 
-      // Re-emit session report to renderer with updated baseBranch
-      const shortSessionId = sessionId.replace('sess_', '').slice(0, 8);
-      const agentId = `kanvas-${targetInstance.config.agentType}-${shortSessionId}`;
-      const now = new Date().toISOString();
-
-      const sessionReport = {
-        sessionId,
-        agentId,
-        agentType: targetInstance.config.agentType,
-        task: targetInstance.config.taskDescription || targetInstance.config.branchName || `${targetInstance.config.agentType} session`,
-        branchName: targetInstance.config.branchName,
-        baseBranch: cleanedBaseBranch,
-        worktreePath: targetInstance.worktreePath && targetInstance.worktreePath !== repoPath
-          ? targetInstance.worktreePath : undefined,
-        repoPath,
-        status: targetInstance.status === 'running' ? 'active' as const : 'idle' as const,
-        created: targetInstance.createdAt,
-        updated: now,
-        commitCount: 0,
-      };
-
-      const windows = BrowserWindow.getAllWindows();
-      for (const win of windows) {
-        win.webContents.send('session:reported', sessionReport);
-      }
+      // Report the session to the renderer with its updated baseBranch
+      this.emitChangedSessions([targetInstance]);
 
       console.log(`[AgentInstanceService] Updated baseBranch for session ${sessionId} to ${newBaseBranch}`);
       return { success: true };
@@ -3963,9 +3959,9 @@ ${DEVOPS_KIT_DIR}/
    * leave the record — and the worktree and branch — in place.
    *
    * Deliberately does NOT emit `session:closed`; the renderer treats that as a
-   * deletion and drops the row. It emits a status change, and
-   * `emitStoredSessions` now reports terminal statuses honestly rather than
-   * flattening everything to 'idle'.
+   * deletion and drops the row. It emits a status change and the session's own
+   * report, which states terminal statuses honestly rather than flattening
+   * everything to 'idle'.
    */
   markSessionClosed(
     sessionId: string,
@@ -3996,7 +3992,7 @@ ${DEVOPS_KIT_DIR}/
 
     // Refresh the dashboard's view so the row reflects the new status rather
     // than waiting for the next window load.
-    this.emitStoredSessions();
+    this.emitChangedSessions([instance]);
     return { success: true, data: undefined };
   }
 
@@ -4021,7 +4017,7 @@ ${DEVOPS_KIT_DIR}/
     instance.reapedAt = new Date().toISOString();
     instance.closeReason = instance.closeReason ?? `reaped (${action})`;
     this.saveInstances();
-    this.emitStoredSessions();
+    this.emitChangedSessions([instance]);
     return { success: true, data: undefined };
   }
 
@@ -4079,7 +4075,7 @@ ${DEVOPS_KIT_DIR}/
 
     this.saveInstances();
     this.emitStatusChange(instance);
-    this.emitStoredSessions();
+    this.emitChangedSessions([instance]);
     return { success: true, data: undefined };
   }
 
@@ -4121,7 +4117,7 @@ ${DEVOPS_KIT_DIR}/
     };
     this.saveInstances();
     this.emitStatusChange(instance);
-    this.emitStoredSessions();
+    this.emitChangedSessions([instance]);
     return { success: true, data: undefined };
   }
 
@@ -4138,7 +4134,7 @@ ${DEVOPS_KIT_DIR}/
     }
     delete instance.reviewRequest;
     this.saveInstances();
-    this.emitStoredSessions();
+    this.emitChangedSessions([instance]);
     return { success: true, data: undefined };
   }
 
@@ -4156,7 +4152,7 @@ ${DEVOPS_KIT_DIR}/
     instance.pinned = pinned;
     this.saveInstances();
     this.emitStatusChange(instance);
-    this.emitStoredSessions();
+    this.emitChangedSessions([instance]);
     return { success: true, data: undefined };
   }
 
@@ -4372,81 +4368,33 @@ ${DEVOPS_KIT_DIR}/
   }
 
   /**
-   * Emit all stored sessions to renderer on app startup
-   * This ensures sessions persist across app restarts
+   * Send all stored sessions to the renderer at window load, as one message.
+   * This ensures sessions persist across app restarts.
+   *
+   * Only for the load. With thousands of stored sessions a full replay after
+   * every change froze the window; a change goes through `emitChangedSessions`.
    */
   emitStoredSessions(): void {
+    this.sendSessions(Array.from(this.instances.values()));
+  }
+
+  /** Send only the sessions that changed. For a deleted one, the session that now holds its branch. */
+  private emitChangedSessions(changed: AgentInstance[]): void {
+    const instances = instancesToReport(Array.from(this.instances.values()), changed);
+    if (instances.length > 0) this.sendSessions(instances);
+  }
+
+  private sendSessions(instances: AgentInstance[]): void {
     const windows = BrowserWindow.getAllWindows();
     if (windows.length === 0) {
       console.log('[AgentInstanceService] No windows available to emit sessions');
       return;
     }
 
-    const instances = Array.from(this.instances.values());
-    console.log(`[AgentInstanceService] Emitting ${instances.length} stored sessions to renderer`);
-
-    for (const instance of instances) {
-      if (!instance.sessionId) continue;
-
-      const shortSessionId = instance.sessionId.replace('sess_', '').slice(0, 8);
-      const agentId = `kanvas-${instance.config.agentType}-${shortSessionId}`;
-      const now = new Date().toISOString();
-
-      // Create session report from instance
-      const sessionReport = {
-        sessionId: instance.sessionId,
-        agentId,
-        agentType: instance.config.agentType,
-        task: instance.config.taskDescription || instance.config.branchName || `${instance.config.agentType} session`,
-        branchName: instance.config.branchName,
-        baseBranch: (instance.config.baseBranch || 'main').replace(/^origin\//, ''), // The branch this session was created from (merge target)
-        // Only expose worktreePath when a real git worktree exists (distinct from repoPath).
-        // Falling back to repoPath makes worktreePath === repoPath, which confuses the
-        // conflict-resolution modal into running git ops on the root instead of the worktree.
-        worktreePath: instance.worktreePath && instance.worktreePath !== instance.config.repoPath
-          ? instance.worktreePath
-          : undefined,
-        repoPath: instance.config.repoPath,
-        // Report terminal statuses honestly. This used to flatten EVERY status
-        // to 'active' or 'idle', so a closed session was re-emitted as 'idle'
-        // and looked alive — at fan-out the sidebar filled with sessions that
-        // had already been torn down.
-        status: (INACTIVE_INSTANCE_STATUSES.has(instance.status as string)
-          ? 'closed'
-          : instance.status === 'running'
-            ? 'active'
-            : 'idle') as SessionStatus,
-        created: instance.createdAt,
-        updated: now,
-        commitCount: 0,
-        // Lineage + origin, so the sidebar can distinguish an agent-created
-        // session from one the user made, and nest children under parents.
-        createdBy: instance.config.createdBy ?? 'ui',
-        parentSessionId: instance.config.parentSessionId,
-        worktreeStatus: instance.worktreeStatus,
-        reviewRequest: instance.reviewRequest,
-      };
-
-      // Create agent info
-      const agentInfo = {
-        agentId,
-        agentType: instance.config.agentType,
-        agentName: `${instance.config.agentType.charAt(0).toUpperCase()}${instance.config.agentType.slice(1)} (${basename(instance.config.repoPath)})`,
-        version: '1.0.0',
-        pid: process.pid,
-        startedAt: instance.createdAt,
-        repoPath: instance.config.repoPath,
-        capabilities: ['code-generation', 'file-editing'],
-        sessions: [instance.sessionId],
-        lastHeartbeat: now,
-        isAlive: instance.status === 'running',
-      };
-
-      // Emit to all windows
-      for (const win of windows) {
-        win.webContents.send('session:reported', sessionReport);
-        win.webContents.send('agent:registered', agentInfo);
-      }
+    const entries = buildStoredSessionEntries(instances, process.pid);
+    console.log(`[AgentInstanceService] Emitting ${entries.length} stored session(s) to renderer`);
+    for (const win of windows) {
+      win.webContents.send(IPC.SESSIONS_REPORTED, entries);
     }
   }
 
