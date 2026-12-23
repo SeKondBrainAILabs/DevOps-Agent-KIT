@@ -50,7 +50,12 @@ export function useAgentSubscription(): void {
       try {
         const result = await window.api?.instance?.list?.();
         if (result?.success && result.data) {
-          addReports([...buildStoredSessionEntries(result.data, 0), ...(early ?? [])]);
+          // A session that is gone from the store by now was removed again.
+          const { reportedSessions } = useAgentStore.getState();
+          const stillThere = (early ?? []).filter(
+            ({ session }) => !session || reportedSessions.has(session.sessionId)
+          );
+          addReports([...buildStoredSessionEntries(result.data, 0), ...stillThere]);
           console.log(`[useAgentSubscription] Loaded ${result.data.length} stored instance(s)`);
         }
       } catch (err) {
