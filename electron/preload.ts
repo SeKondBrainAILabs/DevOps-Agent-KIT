@@ -5,6 +5,7 @@
 
 import { contextBridge, ipcRenderer, IpcRendererEvent } from 'electron';
 import { IPC } from '../shared/ipc-channels';
+import type { StoredSessionEntry } from '../shared/stored-sessions';
 import type {
   Session,
   CreateSessionRequest,
@@ -641,6 +642,12 @@ const api = {
       const handler = (_event: IpcRendererEvent, session: SessionReport) => callback(session);
       ipcRenderer.on(IPC.SESSION_REPORTED, handler);
       return () => ipcRenderer.removeListener(IPC.SESSION_REPORTED, handler);
+    },
+
+    onSessionsReported: (callback: (entries: StoredSessionEntry[]) => void): (() => void) => {
+      const handler = (_event: IpcRendererEvent, entries: StoredSessionEntry[]) => callback(entries);
+      ipcRenderer.on(IPC.SESSIONS_REPORTED, handler);
+      return () => ipcRenderer.removeListener(IPC.SESSIONS_REPORTED, handler);
     },
 
     onActivityReported: (callback: (activity: AgentActivityReport) => void): (() => void) => {
