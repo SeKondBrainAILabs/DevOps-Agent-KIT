@@ -5,6 +5,7 @@
 
 import { ipcMain, BrowserWindow, dialog, app } from 'electron';
 import { IPC } from '../../shared/ipc-channels';
+import type { HarnessOutputQuery } from '../../shared/harness-types';
 import type { Services } from '../services';
 import { listPullRequests, canApprove, reviewPullRequest, type PrReviewAction } from '../services/GitHubService';
 import { createGhRunner } from '../../shared/github-cli';
@@ -1652,6 +1653,8 @@ export function registerIpcHandlers(services: Services, mainWindow: BrowserWindo
     services.harness.events(runId, afterEventId));
   ipcMain.handle(IPC.HARNESS_SCREENSHOT, (_, runId: string, storyId: string, path: string) =>
     services.harness.screenshot(runId, storyId, path));
+  ipcMain.handle(IPC.HARNESS_STORY_OUTPUT, (_: unknown, runId: string, storyId: string, options?: HarnessOutputQuery) =>
+    services.harness.storyOutput(runId, storyId, options));
 
   // The story's worktree diff, read by this app's own GitService. The path is
   // taken from the harness's record of the story, never from the renderer, and

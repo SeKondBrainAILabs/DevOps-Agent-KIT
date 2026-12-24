@@ -18,6 +18,8 @@ import {
   type HarnessClusterStatus,
   type HarnessConnection,
   type HarnessEventsPage,
+  type HarnessOutputPage,
+  type HarnessOutputQuery,
   type HarnessRun,
   type HarnessRunSummary,
   type HarnessStory,
@@ -34,11 +36,14 @@ type FetchLike = (input: string, init?: any) => Promise<{
   headers: { get(name: string): string | null };
   text(): Promise<string>;
   arrayBuffer?(): Promise<ArrayBuffer>;
+  body?: AsyncIterable<Uint8Array> | null;
 }>;
 
 const PROTOCOL_VERSION = '2025-06-18';
 const TIMEOUT_MS = 10_000;
 const MAX_SCREENSHOT_BYTES = 8 * 1024 * 1024;
+const MAX_OUTPUT_BYTES = 1024 * 1024;
+const MAX_OUTPUT_LIMIT = 64 * 1024;
 
 class HarnessError extends Error {
   constructor(readonly code: string, message: string) {
@@ -171,6 +176,66 @@ export class HarnessClientService extends BaseService {
       return this.success(`data:${type};base64,${bytes.toString('base64')}`);
     } catch (err) {
       return this.fail(err);
+    }
+  }
+
+  /**
+   * What the commands of a story print, while they run and afterwards (KC-S2.1.16): the harness's
+   * GET /runs/<run>/stories/<story>/output. Every message is a text of its own, as one from fetch or
+   * JSON.parse, or the body of an error, can hold the token or a part of the output.
+   */
+  async storyOutput(
+    runId: string,
+    storyId: string,
+    options?: HarnessOutputQuery | null,
+  ): Promise<IpcResult<HarnessOutputPage>> {
+    // Unlike send(), the time limit covers the body too; and what is not read is stopped at the end.
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+    try {
+      const { url, token } = this.requireSettings();
+      const base = url.replace(/\/mcp\/?$/, '').replace(/\/$/, '');
+      const path = `/runs/${idInPath(runId)}/stories/${idInPath(storyId)}/output?${outputQuery(options ?? {})}`;
+      const { status, body } = await this.readOutput(`${base}${path}`, token, controller.signal);
+      if (status === 401 || status === 403) throw httpError(status, '');
+      if (status === 404) {
+        throw isUnknownStory(body)
+          ? new HarnessError(HARNESS_ERRORS.UNKNOWN_STORY, 'KIT Harness does not know this story')
+          : new HarnessError(HARNESS_ERRORS.NOT_SUPPORTED, 'This KIT Harness does not have the output of stories');
+      }
+      if (status !== 200) throw new HarnessError(HARNESS_ERRORS.PROTOCOL, `KIT Harness returned HTTP ${status}`);
+      return this.success(outputPage(body));
+    } catch (err) {
+      if (err instanceof HarnessError) return this.fail(err);
+      return this.error(HARNESS_ERRORS.PROTOCOL, 'The output of this story could not be read');
+    } finally {
+      clearTimeout(timer);
+      controller.abort();
+    }
+  }
+
+  /** The status, and the body when it matters, of which no more than MAX_OUTPUT_BYTES is ever held. */
+  private async readOutput(url: string, token: string, signal: AbortSignal): Promise<{ status: number; body: string }> {
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    try {
+      const resp = await this.fetchImpl(url, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+        signal,
+      });
+      if (resp.status === 200 || resp.status === 404) {
+        for await (const chunk of resp.body ?? []) {
+          size += chunk.byteLength;
+          if (size > MAX_OUTPUT_BYTES) {
+            throw new HarnessError(HARNESS_ERRORS.PROTOCOL, 'The answer of KIT Harness is larger than 1 MB');
+          }
+          chunks.push(chunk);
+        }
+      }
+      return { status: resp.status, body: Buffer.concat(chunks).toString('utf8') };
+    } catch (err) {
+      throw err instanceof HarnessError ? err : new HarnessError(HARNESS_ERRORS.OFFLINE, 'KIT Harness is unreachable');
     }
   }
 
@@ -311,6 +376,49 @@ function stripOk(result: any): any {
     return rest;
   }
   return result;
+}
+
+/** An id as one part of a path. A URL drops the parts "." and "..", so these are refused, as an empty id is. */
+function idInPath(id: unknown): string {
+  if (typeof id !== 'string' || /^\.{0,2}$/.test(id)) {
+    throw new HarnessError(HARNESS_ERRORS.PROTOCOL, 'Not the id of a run or a story');
+  }
+  return encodeURIComponent(id);
+}
+
+/** Digits as the output route reads them. It takes anything else as not given, and would start at the beginning. */
+function digits(value: unknown): string {
+  const text = typeof value === 'number' || typeof value === 'string' ? String(value) : '';
+  if (!/^[0-9]{1,15}$/.test(text)) {
+    throw new HarnessError(HARNESS_ERRORS.PROTOCOL, 'Not a cursor or a number of bytes');
+  }
+  return text;
+}
+
+/** The cursor goes before `tail`, and never with it. */
+function outputQuery({ after, tail, limit }: HarnessOutputQuery): string {
+  const most = `limit=${Math.min(Number(digits(limit ?? MAX_OUTPUT_LIMIT)), MAX_OUTPUT_LIMIT)}`;
+  if (after != null) return `after=${digits(after)}&${most}`;
+  return tail != null ? `tail=${digits(tail)}&${most}` : most;
+}
+
+/** The route's own 404. A harness from before the route answers every path that it does not know in another way. */
+function isUnknownStory(body: string): boolean {
+  try {
+    return JSON.parse(body).error === 'unknown story';
+  } catch {
+    return false;
+  }
+}
+
+function outputPage(body: string): HarnessOutputPage {
+  const { items, cursor, more, live } = JSON.parse(body);
+  const isItem = (item: any) => typeof item?.k === 'string' && ['string', 'undefined'].includes(typeof item.text);
+  if (!Array.isArray(items) || !items.every(isItem) || typeof cursor !== 'string'
+    || typeof more !== 'boolean' || typeof live !== 'boolean') {
+    throw new HarnessError(HARNESS_ERRORS.PROTOCOL, 'KIT Harness returned something else than an output');
+  }
+  return { items, cursor: digits(cursor), more, live };
 }
 
 function httpError(status: number, body: string): HarnessError {
