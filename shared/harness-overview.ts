@@ -161,9 +161,9 @@ export interface OverviewStory {
 }
 
 /** A failure without a later word of self-repair counts as final after this time. */
-const REPAIR_LOOKS_MS = 30_000;
+export const REPAIR_LOOKS_MS = 30_000;
 
-const PHASES: Record<string, Station> = {
+export const PHASES: Record<string, Station> = {
   REFINE: 'refiner',
   PLAN: 'planner',
   TEST_WRITE: 'tests',
@@ -198,7 +198,7 @@ const ROLES: Partial<Record<Station, string>> = {
 /** Leaving these writes no phase event, so a stop there is known from the run reply only. */
 const SILENT: readonly (Station | null)[] = ['setup', 'gate', 'pr', null];
 /** After one of these, or a triage with one of the actions, self-repair runs a failed story again. */
-const GOES_ON = ['retry', 'escalate', 'wait', 'waiting_for_story', 'outage_wait'];
+export const GOES_ON = ['retry', 'escalate', 'wait', 'waiting_for_story', 'outage_wait'];
 const CHANGE_ENDS: Record<string, OverviewChange['state']> = {
   pr_revised: 'revised',
   revise_failed: 'failed',
@@ -325,7 +325,7 @@ function halt(t: Track, kind: StopKind, at: number | null, reason: string): void
   t.stop = { kind, at, reason, word: 'none' };
 }
 
-function sessionOf(p: Record<string, any>, at: number): OverviewSession {
+export function sessionOf(p: Record<string, any>, at: number): OverviewSession {
   return {
     role: String(p.role ?? ''),
     model: String(p.served_model || p.model || ''),
