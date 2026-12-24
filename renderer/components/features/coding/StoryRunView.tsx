@@ -15,10 +15,13 @@ import { DiffPanel } from './DiffPanel';
 export function StoryRunView({
   runId,
   storyId,
+  from = 'Board',
   onBack,
 }: {
   runId: string;
   storyId: string;
+  /** The name of the view that Back leads to. */
+  from?: string;
   onBack: () => void;
 }): React.ReactElement {
   const api = window.api.harness;
@@ -66,7 +69,7 @@ export function StoryRunView({
       <div className="flex items-start justify-between gap-4">
         <div>
           <button type="button" className="text-xs text-text-secondary hover:text-black" onClick={onBack}>
-            ← Board
+            ← {from}
           </button>
           <p className="mt-1 font-mono text-xs text-text-secondary">{storyId} · run {runId}</p>
           <h2 className="text-lg font-semibold">{story?.title ?? storyId}</h2>

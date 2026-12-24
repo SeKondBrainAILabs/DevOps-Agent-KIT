@@ -13,6 +13,8 @@ import { create } from 'zustand';
 export type MainView = 'coding' | 'dashboard' | 'commits' | 'artefacts' | 'workspaces';
 
 export const DEFAULT_MAIN_VIEW: MainView = 'dashboard';
+/** The two views of the Coding tab (KC-S2.1.13). */
+export type CodingTabView = 'overview' | 'board';
 export type SidebarTab = 'artefacts' | 'agents';
 
 interface UIState {
@@ -25,6 +27,8 @@ interface UIState {
   mainView: MainView;
   /** A KIT Harness run to bring forward in the Coding tab (a devops-agent:// link, KC-S2.3.1). */
   codingFocusRunId: string | null;
+  /** The view of the Coding tab, kept while the app runs. */
+  codingView: CodingTabView;
 
   // Modals
   showNewSessionWizard: boolean;
@@ -49,6 +53,7 @@ interface UIState {
   setSidebarTab: (tab: SidebarTab) => void;
   setMainView: (view: MainView) => void;
   setCodingFocusRunId: (runId: string | null) => void;
+  setCodingView: (view: CodingTabView) => void;
   setShowNewSessionWizard: (show: boolean) => void;
   setShowCloseSessionDialog: (show: boolean, sessionId?: string) => void;
   setShowSettingsModal: (show: boolean) => void;
@@ -73,6 +78,7 @@ export const useUIStore = create<UIState>((set) => ({
   // Main view
   mainView: DEFAULT_MAIN_VIEW,
   codingFocusRunId: null,
+  codingView: 'overview',
 
   // Modals
   showNewSessionWizard: false,
@@ -98,7 +104,10 @@ export const useUIStore = create<UIState>((set) => ({
 
   setMainView: (view) => set({ mainView: view }),
 
-  setCodingFocusRunId: (runId) => set({ codingFocusRunId: runId }),
+  // The run is brought forward on the board, where a proposed run is approved.
+  setCodingFocusRunId: (runId) => set(runId === null ? { codingFocusRunId: null } : { codingFocusRunId: runId, codingView: 'board' }),
+
+  setCodingView: (view) => set({ codingView: view }),
 
   setShowNewSessionWizard: (show) => set({ showNewSessionWizard: show }),
 
