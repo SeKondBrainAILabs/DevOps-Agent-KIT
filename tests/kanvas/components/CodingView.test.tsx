@@ -5,7 +5,7 @@
 
 import '@testing-library/jest-dom';
 import React from 'react';
-import { describe, it, expect, jest } from '@jest/globals';
+import { beforeEach, describe, it, expect, jest } from '@jest/globals';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { CodingView } from '../../../renderer/components/features/coding/CodingView';
@@ -15,6 +15,9 @@ import { EvidencePanel } from '../../../renderer/components/features/coding/Evid
 import { TokenMeter } from '../../../renderer/components/features/coding/TokenMeter';
 import { useUIStore } from '../../../renderer/store/uiStore';
 import { DONE_RUN, GATED_RUN, RUNS, STORY_DONE, STORY_GATED, installHarnessApi } from '../fixtures/harness/mockHarness';
+
+// The board is the second view of the tab (KC-S2.1.13).
+beforeEach(() => useUIStore.setState({ codingView: 'board' }));
 
 describe('CodingBoard (KC-S2.1.3)', () => {
   it('clicking a story opens its run view', async () => {
