@@ -30,6 +30,8 @@ export interface HeadlineInput {
   places?: { used: number; limit: number } | null;
   /** The runs that are being split into stories: they have no story yet. */
   splitting?: number;
+  /** Not every run of the day was read, so the results of the day are "at least" so many. */
+  partial?: boolean;
 }
 
 export interface HeadlinePart {
@@ -148,7 +150,7 @@ function sentence(input: HeadlineInput, old: OverviewStory[], ended: OverviewSto
 }
 
 function secondLine(input: HeadlineInput, old: OverviewStory[], ended: OverviewStory[]): HeadlinePart[] {
-  const { stories, now, lastSeen = null, usual, places } = input;
+  const { stories, now, lastSeen = null, usual, places, partial } = input;
   const at = lastSeen ?? now;
   const say = (present: string, past: string) => (lastSeen === null ? present : past);
   const midnight = new Date(at).setHours(0, 0, 0, 0);
@@ -158,7 +160,7 @@ function secondLine(input: HeadlineInput, old: OverviewStory[], ended: OverviewS
   const [failed, cancelled] = ['failed', 'cancelled'].map((kind) => ended.filter((s) => s.kind === kind && thatDay(s.since)).length);
   const inUse = places ? `${places.used} of ${places.limit} places ${say('in use', 'were in use')} · ` : '';
   const parts: HeadlinePart[] = [
-    { text: `${inUse}${day}: ${count(opened, 'pull request')} opened, `, tone: 'plain' },
+    { text: `${inUse}${day}${partial ? ' at least' : ''}: ${count(opened, 'pull request')} opened, `, tone: 'plain' },
     { text: `${failed} failed`, tone: failed ? 'bad' : 'plain' },
     { text: `, ${cancelled} cancelled`, tone: 'plain' },
   ];

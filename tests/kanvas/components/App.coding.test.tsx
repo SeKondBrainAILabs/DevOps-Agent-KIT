@@ -39,6 +39,9 @@ import App from '../../../renderer/App';
 import { useUIStore } from '../../../renderer/store/uiStore';
 import { installHarnessApi } from '../fixtures/harness/mockHarness';
 
+// jsdom has none; the Overview measures its graph with it (KC-S2.1.13).
+(globalThis as any).ResizeObserver = class { observe() {} disconnect() {} };
+
 describe('App (KC-S2.1.1 AC2)', () => {
   it('opens on the sessions view and switches to the Coding view from the store', async () => {
     installHarnessApi();
@@ -50,7 +53,7 @@ describe('App (KC-S2.1.1 AC2)', () => {
 
     act(() => useUIStore.getState().setMainView('coding'));
     expect(screen.getByTestId('coding-view')).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByTestId('coding-board')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId('overview-headline')).toBeInTheDocument());
 
     act(() => useUIStore.getState().setMainView('commits'));
     expect(screen.queryByTestId('coding-view')).not.toBeInTheDocument();

@@ -1,18 +1,59 @@
 /**
  * CodingView (KC-S2.1.1): the Coding tab, Kanvas's front door to KIT Harness.
- * Lanes header, then the board of runs and stories, or one story's run view.
+ * It opens on the Overview (KC-S2.1.13). The board of runs and stories is the second view.
  */
 
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useUIStore } from '../../../store/uiStore';
 import { useClusterStatus, useHarnessRuns } from '../../../hooks/useHarness';
 import { CodingBoard } from './CodingBoard';
 import { LanesHeader } from './LanesHeader';
 import { HarnessOffline } from './HarnessOffline';
+import { OverviewView } from './OverviewView';
 import { RunProposal } from './Gates';
 import { StoryRunView } from './StoryRunView';
 
+const VIEWS = { overview: 'Overview', board: 'Board' } as const;
+
+/** Only the view on screen asks the harness. It puts what belongs to it in the header, into `slot`. */
 export function CodingView(): React.ReactElement {
+  const view = useUIStore((s) => s.codingView);
+  const setView = useUIStore((s) => s.setCodingView);
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  const [presses, setPresses] = useState(0);
+  const View = view === 'overview' ? OverviewView : BoardView;
+  return (
+    <div className="h-full flex flex-col" data-testid="coding-view">
+      <header className={`${view === 'overview' ? 'ov ' : ''}flex flex-wrap items-center gap-x-5 gap-y-2 border-b border-border px-5 py-3`}>
+        <div>
+          <p className="kb-eyebrow">KIT Harness</p>
+          <h1 className="text-xl font-semibold">Coding</h1>
+        </div>
+        <div role="group" aria-label="View" className="ov-switch">
+          {(['overview', 'board'] as const).map((name) => (
+            <button
+              key={name}
+              type="button"
+              aria-pressed={view === name}
+              onClick={() => {
+                setView(name);
+                setPresses((n) => n + 1);
+              }}
+            >
+              {VIEWS[name]}
+            </button>
+          ))}
+        </div>
+        <div ref={setSlot} className="flex grow flex-wrap justify-end gap-2" />
+      </header>
+      <View slot={slot} presses={presses} />
+    </div>
+  );
+}
+
+/** Lanes header, then the board of runs and stories, or one story's run view. */
+function BoardView({ slot }: { slot: HTMLElement | null }): React.ReactElement {
   const runs = useHarnessRuns();
   const cluster = useClusterStatus();
   const setShowSettingsModal = useUIStore((s) => s.setShowSettingsModal);
@@ -76,14 +117,8 @@ export function CodingView(): React.ReactElement {
   }
 
   return (
-    <div className="h-full flex flex-col" data-testid="coding-view">
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3">
-        <div>
-          <p className="kb-eyebrow">KIT Harness</p>
-          <h1 className="text-xl font-semibold">Coding</h1>
-        </div>
-        <LanesHeader status={cluster.data} />
-      </header>
+    <>
+      {slot && createPortal(<LanesHeader status={cluster.data} />, slot)}
       {focusRunId && (
         <FocusedRun
           runId={focusRunId}
@@ -92,7 +127,7 @@ export function CodingView(): React.ReactElement {
         />
       )}
       <div className="flex-1 min-h-0 overflow-auto">{body}</div>
-    </div>
+    </>
   );
 }
 
