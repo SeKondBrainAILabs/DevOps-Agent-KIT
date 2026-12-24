@@ -87,7 +87,7 @@ export function isLate(story: OverviewStory, now: number, usual: UsualTimes = {}
   return story.kind === 'work' && story.since !== null && most !== undefined && now - story.since > most;
 }
 
-function count(n: number, one: string, many = `${one}s`): string {
+export function count(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
