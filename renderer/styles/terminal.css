@@ -170,7 +170,8 @@
   line-height: 1.6;
   color: #e8eaf0;
 }
-.ov-tabs + .sr-only + .ov-tty {
+.ov-tabs + .sr-only + .ov-tty,
+.ov-tabs + .sr-only + .ov-output {
   margin: 10px;
 }
 /* The lines, and beside them the checks. The pane itself keeps the place when lines come or go above. */
