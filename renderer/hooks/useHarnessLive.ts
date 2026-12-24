@@ -113,7 +113,7 @@ interface Followed {
  * Run a task again and again. It gives the wait until the next one, which starts only after its end.
  * A task that throws, as on an answer that no one can read, is tried again after the longest wait.
  */
-function loop(task: () => Promise<number>): Loop {
+export function loop(task: () => Promise<number>): Loop {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let [busy, again, stopped] = [false, false, false];
   const run = async () => {

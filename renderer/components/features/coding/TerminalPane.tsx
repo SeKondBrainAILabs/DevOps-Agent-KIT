@@ -1,20 +1,28 @@
 /**
- * TerminalPane (KC-S2.1.15): what KIT Harness does with one story, line by line, in the box under the graph.
- * The harness sends no output yet, so these are the lines of its journal, and the pane says so. Nobody can
- * type here. Without room for both, the path of the story takes the place of the graph.
+ * TerminalPane (KC-S2.1.15): what KIT Harness does with one story, line by line, in the box under the graph:
+ * the lines of its journal, and between them what its commands print, as far as the harness keeps that
+ * (KC-S2.1.17). Nobody can type here, and every line is plain text. Without room for both, the path of the
+ * story takes the place of the graph.
  */
 
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { count, durationText, type HeadlineInput } from '../../../../shared/harness-headline';
-import type { LogLine } from '../../../../shared/harness-log';
 import { STATION_NAMES, type OverviewRun, type OverviewStory } from '../../../../shared/harness-overview';
-import { JOURNAL_ONLY, MARKS, journalOf, notStartedText, stateText, waitsForStart, wordOf, type JournalVisit } from '../../../../shared/harness-output';
+import {
+  checksOf, inOrder, JOURNAL_ONLY, MARKS, journalOf, NONE_HERE, NOT_READ, NOTHING_KEPT, notStartedText, outputIn, stateText, waitsForStart, wordOf,
+  type JournalVisit, type OutputCommand, type TerminalLine,
+} from '../../../../shared/harness-output';
+import { useStoryOutput, type ReadOutput } from '../../../hooks/useStoryOutput';
 import { asShown, useTick } from './FlowGraph';
 import { hasRoomForBoth } from './flowLayout';
 import { Lasted, PathStrip } from './PathStrip';
 
 /** Nearer to the end than this is at the end. */
 const AT_END = 24;
+/** The most lines on the page, how many come when the user gets near to one end of them, and what is near. */
+const MOST = 2000;
+const MORE = 500;
+const NEAR = 200;
 
 interface TerminalPaneProps {
   /** All stories, and those that are in the graph, in its order. */
@@ -91,6 +99,7 @@ function Pane({ stories, shown, runs, at, lastSeen, loading, places, chosen, onC
     if (story && story.key !== chosen) onChoose(story.key);
   });
 
+  const old = useRef(new Set<string>());
   const run = story && runs.find((entry) => entry.run.run_id === story.run_id);
   const buttons = story && !active.some(({ key }) => key === story.key) ? [story, ...active] : active;
   return (
@@ -113,7 +122,7 @@ function Pane({ stories, shown, runs, at, lastSeen, loading, places, chosen, onC
         </div>
         <p role="status" className="sr-only">{story && `The terminal shows ${story.story_id}`}</p>
         {story && run ? (
-          <Guard key={story.key}><Output story={story} run={run} at={at} lastSeen={lastSeen} places={places} /></Guard>
+          <Guard key={story.key}><Output story={story} run={run} at={at} lastSeen={lastSeen} places={places} old={old.current} /></Guard>
         ) : (
           <div className="ov-tty"><p className="ov-line move"><time /><span>{loading ? 'Connecting to KIT Harness…' : 'There is no story to show yet.'}</span></p></div>
         )}
@@ -142,20 +151,26 @@ const clock = (time: number) => new Date(time).toTimeString().slice(0, 8);
 interface Held {
   by: 'visit' | 'scroll' | 'button';
   visit: number;
-  /** The lines of that visit, and those of the story in all, at that time. */
+  /** The lines of that visit in the journal, those of the story in all, and the place in the output, at that time. */
   lines: number;
   all: number;
+  next: number;
 }
 
-function Output({ story, run, at, lastSeen, places }: {
+const OLD_NOTES: Record<ReadOutput['state'], string> = { unread: NOT_READ, old: JOURNAL_ONLY, none: NOTHING_KEPT, some: NONE_HERE };
+
+function Output({ story, run, at, lastSeen, places, old }: {
   story: OverviewStory;
   run: OverviewRun;
   at: number;
   lastSeen: number | null;
   places: HeadlineInput['places'];
+  old: Set<string>;
 }): React.ReactElement {
-  const { visits, lines } = journalOf(story, run, at);
+  const { visits, lines } = useMemo(() => journalOf(story, run, at), [story, run, at]);
   const [held, setHeld] = useState<Held | null>(null);
+  /** So many lines of the visit come after those on the page. All that can: the page begins at the first line. */
+  const [below, setBelow] = useState(0);
   const log = useRef<HTMLDivElement>(null);
   const offline = lastSeen !== null;
   const working = story.kind === 'work' && !offline;
@@ -163,30 +178,83 @@ function Output({ story, run, at, lastSeen, places }: {
   const index = Math.min(held?.visit ?? last, last);
   const visit: JournalVisit | undefined = visits[index];
   const older = held?.by === 'visit';
-  const drawn = !visit ? lines : held && !older ? visit.lines.slice(0, held.lines) : visit.lines;
+  const { state, output, older: unread, readOlder } = useStoryOutput(story.run_id, story.story_id, story.kind === 'work', offline, old);
+  const mine = useMemo(() => outputIn(output, visits, index), [output, visits, index]);
+  const [all, printed] = useMemo(() => {
+    if (!visit) return [inOrder(lines, []), 0];
+    const [said, kept] = held && !older
+      ? [visit.lines.slice(0, held.lines), mine.lines.filter(({ place }) => place < held.next)]
+      : [visit.lines, mine.lines];
+    return [inOrder(said, kept), kept.length];
+  }, [lines, visit, mine, held, older]);
+  const under = Math.min(below, Math.max(0, all.length - MOST));
+  const first = Math.max(0, all.length - under - MOST);
+  const drawn = all.slice(first, all.length - under);
+  /** What the harness has before the first line that is read can belong to this visit. */
+  const missing = unread && visit !== undefined && !(output.lines[0]?.at <= visit.from);
 
-  // No list of dependencies: while the pane follows, the newest line is in view after everything that is drawn.
-  useLayoutEffect(() => {
-    if (!held) log.current!.scrollTop = log.current!.scrollHeight;
-  });
+  /** At one end of the lines on the page: go on with those behind it. */
+  const reach = () => {
+    const { scrollHeight, scrollTop, clientHeight } = log.current!;
+    if (!clientHeight) return; // not on screen, so no end is near
+    if (scrollTop < NEAR && first > 0) setBelow(under + MORE);
+    else if (scrollTop < NEAR && missing) readOlder();
+    else if (scrollHeight - scrollTop - clientHeight < NEAR && under > 0) setBelow(Math.max(0, under - MORE));
+  };
   useLayoutEffect(() => {
     if (older) log.current!.scrollTop = 0;
   }, [older, index]);
+  /** A line in the middle, and where it stood: it stays there when lines come or go above it. */
+  const middle = useRef<{ line: HTMLElement; index: number; top: number; width: number } | null>(null);
+  const top = (line: HTMLElement) => line.offsetTop - log.current!.offsetTop;
+  const mark = () => {
+    const el = log.current!;
+    const index = el.childElementCount >> 1;
+    const line = el.childNodes[index] as HTMLElement | undefined;
+    middle.current = line ? { line, index, top: top(line), width: el.clientWidth } : null;
+  };
+  // No list of dependencies: while the pane follows, the newest line is in view after everything that is drawn.
+  useLayoutEffect(() => {
+    const el = log.current!;
+    const stood = middle.current;
+    if (!held) el.scrollTop = el.scrollHeight;
+    else if (stood && el.contains(stood.line) && !(below === Infinity && el.scrollTop === 0)) {
+      // At another width all lines wrap anew, so it stands elsewhere although none came or went above it.
+      const wrapped = stood.width !== el.clientWidth && el.childNodes[stood.index] === stood.line;
+      if (!wrapped) el.scrollTop += top(stood.line) - stood.top;
+    }
+    mark();
+    // When the lines do not fill the pane nobody can scroll up for older ones, so they come by themselves.
+    if (held) reach();
+    else if (missing && el.clientHeight && el.scrollHeight <= el.clientHeight) readOlder();
+  });
 
-  const hold = (by: 'scroll' | 'button') => setHeld({ by, visit: index, lines: visit!.lines.length, all: lines.length });
+  const hold = (by: 'scroll' | 'button') => setHeld({ by, visit: index, lines: visit!.lines.length, all: lines.length, next: output.next });
   const follow = () => {
     setHeld(null);
+    setBelow(0);
     // Its button is gone then, and the focus must not be.
     if (!working) log.current!.focus();
   };
   const scrolled = () => {
+    mark(); // the width can be another one since the last draw
     const { scrollHeight, scrollTop, clientHeight } = log.current!;
     const end = scrollHeight - scrollTop - clientHeight < AT_END;
     if (!end && !held && visit) hold('scroll');
-    else if (end && held?.by === 'scroll') setHeld(null);
+    else if (end && held?.by === 'scroll' && under === 0) setHeld(null);
+    else if (held) {
+      // The page goes on beginning at the first line only as long as the user is there.
+      if (scrollTop > 0) setBelow(under);
+      reach();
+    }
   };
 
-  const fresh = held ? lines.length - held.all : 0;
+  const fresh = held ? lines.length - held.all + output.next - held.next : 0;
+  const newest = Math.max(lines[lines.length - 1]?.at ?? 0, output.lines[output.lines.length - 1]?.at ?? 0);
+  let note: string | null = printed ? null : OLD_NOTES[state];
+  if (missing && first === 0 && offline) note = 'There are older lines. They cannot be read while the harness does not answer.';
+  else if (missing && older && first === 0) note = 'Reads the older lines…';
+  else if (missing || first > 0) note = 'There are older lines. Scroll up to read them.';
   let said: React.ReactNode;
   if (offline) said = 'Stopped: no line can come in while the harness does not answer.';
   else if (!visit && story.kind === 'cancelled') said = 'This story did not start.';
@@ -194,7 +262,7 @@ function Output({ story, run, at, lastSeen, places }: {
   else if (visit && older) said = `${visit.name} has ended.`;
   else if (!working) said = <>{stateText(story)}{fresh > 0 && ` ${count(fresh, 'new line')}.`}</>;
   else if (held) said = <><b>Paused</b>{fresh > 0 && `, ${count(fresh, 'new line')}`}. The story goes on.</>;
-  else said = <><i className="ov-live" />Follows {story.story_id}.{lines.length > 0 && <> Last line <Ago time={lines[lines.length - 1].at} /> ago</>}</>;
+  else said = <><i className="ov-live" />Follows {story.story_id}.{newest > 0 && <> Last line <Ago time={newest} /> ago</>}</>;
 
   return (
     <>
@@ -209,7 +277,10 @@ function Output({ story, run, at, lastSeen, places }: {
                 className={one.mark}
                 aria-pressed={i === index}
                 title={word}
-                onClick={() => setHeld(i === last ? null : { by: 'visit', visit: i, lines: 0, all: 0 })}
+                onClick={() => {
+                  setHeld(i === last ? null : { by: 'visit', visit: i, lines: 0, all: 0, next: 0 });
+                  setBelow(i === last ? 0 : Infinity);
+                }}
               >
                 {one.mark === 'now' && !offline && <i className="ov-live" />}
                 {sign && <i aria-hidden="true">{sign}</i>}
@@ -219,19 +290,22 @@ function Output({ story, run, at, lastSeen, places }: {
           })}
         </Row>
       )}
-      <div
-        ref={log}
-        className="ov-tty selectable"
-        role="log"
-        aria-live="off"
-        aria-label={`Journal of ${story.story_id}${visit ? `, ${visit.name}` : ''}`}
-        tabIndex={0}
-        onScroll={scrolled}
-        data-testid="terminal-log"
-      >
-        {visit ? <Line tone="note" text={JOURNAL_ONLY} /> : <NotStarted story={story} lastSeen={lastSeen} places={places} />}
-        {drawn.map((line) => <Line key={line.event_id} {...line} />)}
-        {working && !held && <p className="ov-line" aria-hidden="true"><time /><span className="ov-cursor" /></p>}
+      <div className="ov-output">
+        <div
+          ref={log}
+          className="ov-tty selectable"
+          role="log"
+          aria-live="off"
+          aria-label={`${printed ? 'Output' : 'Journal'} of ${story.story_id}${visit ? `, ${visit.name}` : ''}`}
+          tabIndex={0}
+          onScroll={scrolled}
+          data-testid="terminal-log"
+        >
+          {!visit ? <NotStarted story={story} lastSeen={lastSeen} places={places} /> : note && <Line tone="note" text={note} />}
+          {drawn.map(({ key, ...line }) => <Line key={key} {...line} />)}
+          {working && !held && <p className="ov-line" aria-hidden="true"><time /><span className="ov-cursor" /></p>}
+        </div>
+        <Checks commands={mine.commands} going={story.kind === 'work' && index === last} lastSeen={lastSeen} />
       </div>
       <div className="ov-foot">
         {held ? (
@@ -240,18 +314,66 @@ function Output({ story, run, at, lastSeen, places }: {
           working && visit && <button type="button" className="kb-btn-sm" onClick={() => hold('button')}>Pause</button>
         )}
         <p data-testid="terminal-foot">{said}</p>
-        <span>From the journal</span>
+        <span>{printed ? 'Output and journal' : 'From the journal'}</span>
       </div>
     </>
   );
 }
 
-function Line({ at, tone, text, detail }: { at?: number; tone: LogLine['tone'] | 'note'; text: string; detail?: string }): React.ReactElement {
+type LineProps = Pick<TerminalLine, 'text' | 'lead' | 'detail'> & { at?: number; tone: TerminalLine['tone'] | 'note' };
+/** With thousands of lines only the new ones are drawn. */
+const Line = memo(function Line({ at, tone, lead, text, detail }: LineProps): React.ReactElement {
   return (
     <p className={`ov-line ${tone}`}>
       <time>{at !== undefined && clock(at)}</time>
-      <span>{text}{detail && <small>{detail}</small>}</span>
+      <span>{lead && <b className={`ov-lead ${tone}`}>{lead} </b>}{text}{detail && <small>{detail}</small>}</span>
     </p>
+  );
+});
+
+/** The checks of QA that ran and the one that runs, for each parallel attempt of its own. */
+function Checks({ commands, going, lastSeen }: { commands: OutputCommand[]; going: boolean; lastSeen: number | null }): React.ReactElement | null {
+  const groups = useMemo(() => checksOf(commands), [commands]);
+  const box = useRef<HTMLElement>(null);
+  const newest = groups.map((checks) => checks[checks.length - 1].n).join();
+  useLayoutEffect(() => {
+    if (box.current) box.current.scrollTop = box.current.scrollHeight;
+  }, [newest]);
+  if (!groups.length) return null;
+  return (
+    <section ref={box} className="ov-checks" aria-label="Checks" tabIndex={0} data-testid="terminal-checks">
+      {groups.map((checks) => {
+        const [first, last] = [checks[0], checks[checks.length - 1]];
+        return (
+          <React.Fragment key={first.attempt ?? 0}>
+            <h3>{first.attempt === undefined ? 'Checks' : `Attempt ${first.attempt}`}: {last.n! - (last.end ? 0 : 1)} of {last.of}</h3>
+            <ul>
+              {first.n! > 1 && <li><i aria-hidden="true">·</i><b>{first.n === 2 ? '1' : `1 to ${first.n! - 1}`}</b><span>ended</span></li>}
+              {checks.map((check) => <Check key={check.n} check={check} runs={going} lastSeen={lastSeen} />)}
+            </ul>
+          </React.Fragment>
+        );
+      })}
+    </section>
+  );
+}
+
+function Check({ check: { ac, n, text, at, end }, runs, lastSeen }: { check: OutputCommand; runs: boolean; lastSeen: number | null }): React.ReactElement {
+  let [sign, tone, said]: [string, string, React.ReactNode] = ['–', '', 'no end is known'];
+  if (end) {
+    const code = end.exit === null ? 'no exit code, ' : `exit code ${end.exit}, `;
+    [sign, tone] = end.exit === 0 ? ['✓', 'tick'] : ['✗', 'cross'];
+    said = <>{end.exit === 0 ? <span className="sr-only">{code}</span> : code}{durationText(end.seconds * 1000)}</>;
+  } else if (runs) {
+    said = <><span className="sr-only">{lastSeen === null ? 'runs, ' : 'ran when last seen, '}</span><Lasted since={at} lastSeen={lastSeen} /></>;
+    sign = '';
+  }
+  return (
+    <li className={tone} title={text}>
+      {sign || lastSeen !== null ? <i aria-hidden="true">{sign}</i> : <i className="ov-live" />}
+      <b>{ac ?? n}</b>
+      <span>{said}</span>
+    </li>
   );
 }
 

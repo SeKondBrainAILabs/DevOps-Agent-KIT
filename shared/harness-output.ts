@@ -1,21 +1,27 @@
 /**
- * What the terminal of the Coding tab says of one story (KC-S2.1.15). The harness sends no output yet, so its
- * lines are those of the journal, in the words of harness-log. Each stands in the visit in which it was written.
+ * What the terminal of the Coding tab says of one story (KC-S2.1.15): the lines of its journal, in the words of
+ * harness-log, and what its commands printed, as far as the harness keeps that (KC-S2.1.17). Each line stands in
+ * the visit in which it was written.
  *
- * Everything is pure and cleaned (harness-clean). All times are ms since 1970, as Date.now() gives them.
+ * Everything is pure. The journal is cleaned here (harness-clean); an output was cleaned by the harness before it
+ * was kept. All times are ms since 1970, as Date.now() gives them.
  */
 
 import { cleanText } from './harness-clean';
 import { durationText } from './harness-headline';
 import type { HeadlineInput } from './harness-headline';
 import { logLines } from './harness-log';
-import type { LogLine } from './harness-log';
+import type { LogLine, LogTone } from './harness-log';
 import { STATION_NAMES } from './harness-overview';
 import type { OverviewRun, OverviewStory, OverviewVisit, Station } from './harness-overview';
+import type { HarnessOutputItem } from './harness-types';
 
-/** What the terminal says above the lines, as long as they are all there is. */
+/** What stands above the lines of the journal when there is no output beside them: first for a harness that has none. */
 export const JOURNAL_ONLY =
   'The harness does not send output yet. These are the lines of its journal. The output of a check or a session is not visible while it runs.';
+export const NOTHING_KEPT = 'The harness has kept no output of this story: these are the lines of its journal.';
+export const NONE_HERE = 'There is no output of this visit: these are the lines of the journal.';
+export const NOT_READ = 'The output of this story has not been read: these are the lines of its journal.';
 
 /** The sign of a visit and the word for it, and one for the past when the word speaks of the present. Only a visit that passed has a tick. */
 export type VisitMark = 'now' | 'still' | 'you' | 'tick' | 'back' | 'cross' | 'dash' | 'open';
@@ -173,4 +179,154 @@ export function stateText({ kind, ask, change, reason, rawState, pr_url }: Overv
     default:
       return `The harness calls its state "${cleanText(rawState ?? 'unknown')}", which this app does not know.`;
   }
+}
+
+// -- what the commands print (KC-S2.1.17) --------------------------------------------------------
+
+/** A line of the terminal: one of the journal, or `out` for what a command printed and `own` for what the harness says of it. */
+export interface TerminalLine {
+  key: string;
+  at: number;
+  tone: LogTone | 'out' | 'own';
+  /** Stands before the text: the sign of a command, who says it, and which parallel attempt it is of. */
+  lead?: string;
+  text: string;
+  detail?: string;
+}
+
+interface OutputLine extends TerminalLine {
+  /** Counts up through the output. Lines that are read later and are older go on below the first one. */
+  place: number;
+  command: string;
+}
+
+export interface OutputCommand {
+  /** When it began; without its first line, the time of the first one that is read. */
+  at: number;
+  /** Absent as long as its first line is not read. */
+  text?: string;
+  /** Of a check of QA: its number, how many there are, and its criterion or gate. */
+  n?: number;
+  of?: number;
+  ac?: string;
+  /** Of a parallel attempt of the Coder. */
+  attempt?: number;
+  /** Absent as long as no end is read. */
+  end?: { exit: number | null; seconds: number };
+}
+
+/** What is read of a story's output, in the order in which the harness kept it. */
+export interface StoryOutput {
+  lines: readonly OutputLine[];
+  /** By their id, those that began first at the start. */
+  commands: ReadonlyMap<string, OutputCommand>;
+  /** The place of the next line. */
+  next: number;
+}
+export const NO_OUTPUT: StoryOutput = { lines: [], commands: new Map(), next: 0 };
+
+/** Colours, titles, links and moves of the cursor, as programs write them for a terminal. One that was cut goes on to the end of its line. */
+const SEQUENCES = /\x1b(?:\[[0-?]*[ -/]*[@-~]?|[\]PX^_][^\x07\x1b]*(?:\x07|\x1b\\)?|[ -/]*[0-~])|\x9b[0-?]*[ -/]*[@-~]?/g;
+/** All other signs that act and do not show, also those that turn the direction of a text. A tab stays. */
+const SIGNS = /[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+
+/** The lines of a text as plain text. Of a line that was written over again and again, only the last state stays. */
+export function plainLines(text: string): string[] {
+  const lines = text.split('\n');
+  if (lines.length > 1 && !lines[lines.length - 1]) lines.pop();
+  return lines.map((line) => {
+    const written = line.replace(SEQUENCES, '').replace(/\r+$/, '');
+    return written.slice(written.lastIndexOf('\r') + 1).replace(SIGNS, '');
+  });
+}
+
+function endOf({ n, end }: OutputCommand): [LogTone, string] {
+  const { exit, seconds } = end!;
+  const after = ` after ${durationText(seconds * 1000)}`;
+  if (exit === null) return ['warn', `ended without an exit code${after}`];
+  // Not each command has to come through: the new tests of a story have to fail before its code is there.
+  return [exit === 0 ? 'ok' : n === undefined ? 'warn' : 'bad', `exit code ${exit}${after}`];
+}
+
+/** The output with the next items of the harness, or with those before its first line. */
+export function withItems(output: StoryOutput, items: readonly HarnessOutputItem[], before = false): StoryOutput {
+  const lines: OutputLine[] = [];
+  const commands = new Map<string, OutputCommand>();
+  let at = output.lines[output.lines.length - 1]?.at ?? 0;
+  for (const { k, t, id = '', text = '', n, of, ac, coder_attempt: attempt, exit = null, seconds = 0 } of items) {
+    at = Date.parse(t ?? '') || at;
+    const command = commands.get(id) ?? { at, n, of, ac, attempt };
+    commands.set(id, command);
+    const whose = attempt === undefined ? '' : `attempt ${attempt}`;
+    const say = (tone: TerminalLine['tone'], said: string, lead = whose && `${whose} |`) =>
+      lines.push({ key: '', place: 0, command: id, at, tone, lead, text: said });
+    if (k === 'command') {
+      command.text = plainLines(text).join('\n');
+      say('move', command.text, `${[whose, ac].filter(Boolean).join(', ')} $`.trim());
+    } else if (k === 'command_end') {
+      command.end = { exit, seconds };
+      say(...endOf(command));
+    } else if (k === 'harness' || k === 'cut') {
+      say('own', plainLines(text).join(' '), `${whose && `${whose} | `}harness:`);
+    } else if (text) {
+      for (const line of plainLines(text)) say('out', line);
+    }
+  }
+  const first = before ? (output.lines[0]?.place ?? output.next) - lines.length : output.next;
+  lines.forEach((line, i) => Object.assign(line, { place: first + i, key: `#${first + i}` }));
+  const read = { lines, commands };
+  const [one, two] = before ? [read, output] : [output, read];
+  const all = new Map(one.commands);
+  // A command whose lines came in two answers is one command, which began in the first of them.
+  two.commands.forEach((command, id) => all.set(id, { ...all.get(id), ...command, at: all.get(id)?.at ?? command.at }));
+  return { lines: [...one.lines, ...two.lines], commands: all, next: before ? output.next : first + lines.length };
+}
+
+/**
+ * The commands that began in one visit, and all their lines. The time decides and not the state that an item
+ * names: a parallel attempt runs its checks while the story is still at the Coder.
+ */
+export function outputIn(output: StoryOutput, visits: readonly JournalVisit[], index: number): { lines: OutputLine[]; commands: OutputCommand[] } {
+  const ids = new Set<string>();
+  const commands: OutputCommand[] = [];
+  output.commands.forEach((command, id) => {
+    let i = Math.max(0, visits.length - 1);
+    while (i > 0 && visits[i].from > command.at) i -= 1;
+    if (i !== index) return;
+    ids.add(id);
+    commands.push(command);
+  });
+  return { lines: output.lines.filter(({ command }) => ids.has(command)), commands };
+}
+
+/** Both in one order by time. At the same time the output is first, as the journal says what came of it. */
+export function inOrder(journal: readonly LogLine[], output: readonly TerminalLine[]): TerminalLine[] {
+  const lines: TerminalLine[] = [];
+  let i = 0;
+  for (const { event_id: key, at, tone, text, detail } of journal) {
+    while (i < output.length && output[i].at <= at) lines.push(output[i++]);
+    lines.push({ key, at, tone, text, detail });
+  }
+  while (i < output.length) lines.push(output[i++]);
+  return lines;
+}
+
+/**
+ * The checks of QA among these commands, and those of each parallel attempt for itself. A check is its first
+ * command, or the second run of it: the harness makes one when the first ran out of time (exit code 124), and when
+ * it was stopped during the first.
+ * What else the harness runs under its number looks into a failure. When the numbers start again, QA did.
+ */
+export function checksOf(commands: readonly OutputCommand[]): OutputCommand[][] {
+  const groups = new Map<number | undefined, OutputCommand[]>();
+  for (const command of commands) {
+    if (command.n === undefined) continue;
+    const checks = groups.get(command.attempt) ?? [];
+    const last = checks[checks.length - 1];
+    if (!last || command.n > last.n!) checks.push(command);
+    else if (command.n < last.n!) checks.splice(0, checks.length, command);
+    else if ((last.end?.exit ?? 124) === 124 && command.text === last.text) checks[checks.length - 1] = command;
+    groups.set(command.attempt, checks);
+  }
+  return [...groups.values()];
 }
