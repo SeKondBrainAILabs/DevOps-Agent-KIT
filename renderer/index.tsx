@@ -8,6 +8,7 @@ import { createRoot } from 'react-dom/client';
 import App from './App';
 import './styles/globals.css';
 import './styles/overview.css';
+import './styles/terminal.css';
 
 // Hide sentinel — bundle is executing
 const sentinel = document.getElementById('js-sentinel');

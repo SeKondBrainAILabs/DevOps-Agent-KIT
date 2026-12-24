@@ -12,6 +12,8 @@ import { FLOW_STATIONS, flowLayout, type FlowStation } from './flowLayout';
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
+/** The room that a scrollbar takes (globals.css). */
+const SCROLLBAR = 6;
 
 /** How long the card of a story that ended stays in the graph. */
 const STAYS: Partial<Record<StoryKind, number>> = { done: 6 * MINUTE, cancelled: 6 * MINUTE, failed: 25 * MINUTE };
@@ -72,7 +74,7 @@ export function useTick(ms: number, still = false): number {
 }
 
 /** A change to the open pull request that did not come through is no success: it is shown where it stopped. */
-function asShown(story: OverviewStory): OverviewStory {
+export function asShown(story: OverviewStory): OverviewStory {
   const { kind, change, visits } = story;
   if (kind !== 'done' || !change || change.state === 'revised') return story;
   const last = visits[visits.length - 1];
@@ -172,19 +174,23 @@ interface FlowGraphProps {
   engines: OverviewInput['engines'];
   /** Set while the harness does not answer: nothing moves, counts or opens then. */
   lastSeen: number | null;
+  /** A click on a card only selects its story, for the terminal: that needs no harness. */
+  selects: boolean;
   /** The key of the story whose card gets the focus at the start; empty once that is done. */
   focus: React.MutableRefObject<string | null>;
   onOpen: (story: OverviewStory) => void;
   onBoard: () => void;
 }
 
-export function FlowGraph({ stories, engines, lastSeen, focus, onOpen, onBoard }: FlowGraphProps): React.ReactElement {
+export function FlowGraph({ stories, engines, lastSeen, selects, focus, onOpen, onBoard }: FlowGraphProps): React.ReactElement {
   const frame = useRef<HTMLElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
   useLayoutEffect(() => {
     const el = frame.current!;
     const measure = () => {
-      const [width, height] = [el.clientWidth, el.clientHeight];
+      // The box without its scrollbars: they take room from the client size, and only the border from the offset size.
+      const width = Math.max(el.clientWidth, el.offsetWidth - 2 * el.clientLeft);
+      const height = Math.max(el.clientHeight, el.offsetHeight - 2 * el.clientTop);
       setSize((old) => (old.width === width && old.height === height ? old : { width, height }));
     };
     measure();
@@ -203,12 +209,19 @@ export function FlowGraph({ stories, engines, lastSeen, focus, onOpen, onBoard }
 
   const offline = lastSeen !== null;
   const at = (key: Station) => stories.filter((s) => s.station === key);
-  const layout = flowLayout(size.width, size.height, Object.fromEntries(FLOW_STATIONS.map(({ key }) => [key, at(key).length])));
+  const counts = Object.fromEntries(FLOW_STATIONS.map(({ key }) => [key, at(key).length]));
+  // A box below the smallest layout scrolls, and only in the direction it needs. The bar at the right gets its room here,
+  // the one at the bottom covers the empty edge of the graph, so neither calls for the other.
+  let layout = flowLayout(size.width, size.height, counts);
+  const bar = layout.height > size.height ? SCROLLBAR : 0;
+  if (bar) layout = flowLayout(size.width - bar, size.height, counts);
+  const overflowX = layout.width > size.width - bar ? 'auto' : 'hidden';
+  const overflowY = layout.height > size.height ? 'auto' : 'hidden';
   const { stations, halo, machines } = layout;
   /** A card narrower than this has no room for the id and a long time in one line. */
   const roomy = layout.size === 'big' ? 128 : 114;
   return (
-    <section ref={frame} className={`ov-flow ${layout.size}`} aria-label="Flow of all stories" tabIndex={-1} data-testid="flow-graph">
+    <section ref={frame} className={`ov-flow ${layout.size}`} style={{ overflowX, overflowY }} aria-label="Flow of all stories" tabIndex={-1} data-testid="flow-graph">
       <div className="ov-canvas" style={{ width: layout.width, height: layout.height }}>
         <svg className="ov-lines" width={layout.width} height={layout.height} aria-hidden="true">
           {linesFor(stories).map(({ from, to, bow, loop, tone }) => (
@@ -259,9 +272,9 @@ export function FlowGraph({ stories, engines, lastSeen, focus, onOpen, onBoard }
                   className={`ov-card ${kind}`}
                   style={{ left: box.x, top: box.y, width: box.width, height: box.height }}
                   aria-label={words.filter(Boolean).join(', ')}
-                  aria-disabled={offline || undefined}
+                  aria-disabled={(offline && !selects) || undefined}
                   title={facts.filter(Boolean).join('\n')}
-                  onClick={() => !offline && onOpen(story)}
+                  onClick={() => (selects || !offline) && onOpen(story)}
                 >
                   <b>{story.story_id.replace(/^[A-Z]+-/, '')}</b>
                   {ENDS[kind] ? (
