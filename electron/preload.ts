@@ -59,6 +59,8 @@ import type {
   HarnessClusterStatus,
   HarnessConnection,
   HarnessEventsPage,
+  HarnessOutputPage,
+  HarnessOutputQuery,
   HarnessRun,
   HarnessRunSummary,
   HarnessStory,
@@ -2410,6 +2412,9 @@ const api = {
       ipcRenderer.invoke(IPC.HARNESS_STORY_DIFF, runId, storyId),
     screenshot: (runId: string, storyId: string, path: string): Promise<IpcResult<string>> =>
       ipcRenderer.invoke(IPC.HARNESS_SCREENSHOT, runId, storyId, path),
+    /** What a story's commands print (KC-S2.1.16); the codes of HARNESS_ERRORS tell the failures apart. */
+    storyOutput: (runId: string, storyId: string, options?: HarnessOutputQuery): Promise<IpcResult<HarnessOutputPage>> =>
+      ipcRenderer.invoke(IPC.HARNESS_STORY_OUTPUT, runId, storyId, options),
     /** A devops-agent://coding?run=… link was opened (KC-S2.3.1); runId is null for a bare link. */
     onOpenRun: (callback: (runId: string | null) => void): (() => void) => {
       const handler = (_event: IpcRendererEvent, runId: string | null) => callback(runId);

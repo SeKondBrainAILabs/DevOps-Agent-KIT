@@ -523,6 +523,7 @@ export const IPC = {
   HARNESS_EVENTS: 'harness:events',
   HARNESS_STORY_DIFF: 'harness:story-diff',
   HARNESS_SCREENSHOT: 'harness:screenshot',
+  HARNESS_STORY_OUTPUT: 'harness:story-output',
   // main → renderer: a devops-agent://coding?run=… link was opened (KC-S2.3.1)
   HARNESS_OPEN_RUN: 'harness:open-run',
 
@@ -737,6 +738,7 @@ export const REQUEST_CHANNELS = [
   IPC.HARNESS_EVENTS,
   IPC.HARNESS_STORY_DIFF,
   IPC.HARNESS_SCREENSHOT,
+  IPC.HARNESS_STORY_OUTPUT,
   // Seed data channels
   IPC.SEED_GENERATE_FEATURE,
   IPC.SEED_GENERATE_ALL,
