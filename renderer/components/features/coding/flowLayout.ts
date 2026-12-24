@@ -235,3 +235,14 @@ export function flowLayout(width: number, height: number, counts: FlowCounts): F
       : null,
   };
 }
+
+/** The gap between the graph and the terminal under it, and what the graph has more than the terminal (terminal.css). */
+const TERMINAL_GAP = 12;
+const GRAPH_MORE = 24;
+/** The least height of the graph beside the terminal. */
+const BESIDE_TERMINAL = 290;
+
+/** Is `height` enough for the graph and the open terminal? */
+export function hasRoomForBoth(height: number): boolean {
+  return (height - TERMINAL_GAP - GRAPH_MORE) / 2 + GRAPH_MORE >= BESIDE_TERMINAL;
+}
