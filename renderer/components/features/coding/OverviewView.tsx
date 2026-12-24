@@ -1,6 +1,7 @@
 /**
  * OverviewView (KC-S2.1.13): the first view of the Coding tab. One sentence says what KIT Harness does
  * now, and the graph under it shows where every story is. Everything is drawn from one useHarnessLive.
+ * The terminal (KC-S2.1.15) opens under the graph.
  */
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -12,6 +13,7 @@ import { useUIStore } from '../../../store/uiStore';
 import { FlowGraph, onGraph, useTick } from './FlowGraph';
 import { HarnessOffline } from './HarnessOffline';
 import { StoryRunView } from './StoryRunView';
+import { TerminalPane } from './TerminalPane';
 
 const DAY = 24 * 60 * 60_000;
 /** How often the state is worked out again without news: a card that leaves, or a failure that is final. */
@@ -50,6 +52,11 @@ export function OverviewView({ slot, presses }: { slot: HTMLElement | null; pres
   const setShowSettingsModal = useUIStore((s) => s.setShowSettingsModal);
   const [story, setStory] = useState<OverviewStory | null>(null);
   const opened = useRef<string | null>(null);
+  const [terminal, setTerminal] = useState(false);
+  const [larger, setLarger] = useState(false);
+  /** Is there room for the graph and the terminal? */
+  const [room, setRoom] = useState(true);
+  const [followed, setFollowed] = useState<string | null>(null);
   const answered = useRef(false);
   if (status === 'ready') answered.current = true;
   const places = useRef<Places>(null);
@@ -62,24 +69,32 @@ export function OverviewView({ slot, presses }: { slot: HTMLElement | null; pres
   }, [presses]);
 
   const tick = useTick(AGAIN_MS, offline);
-  const [stories, shown] = useMemo(() => {
+  const [stories, shown, at] = useMemo(() => {
     const at = timeOf(live);
     const all = statesOf({ runs, engines }, at);
-    return [all, onGraph(all, at)];
+    return [all, onGraph(all, at), at] as const;
   }, [runs, engines, lastSeen, tick]);
 
   const board = () => setView('board');
+  const toggle = () => {
+    setTerminal(!terminal);
+    // It opens beside the graph again.
+    setLarger(false);
+  };
   const open = (next: OverviewStory) => {
+    // The open terminal shows the story of the card that is clicked.
+    if (terminal) return setFollowed(next.key);
     // A held run is approved as a whole, and that stands on the board.
     if (next.ask === 'run') return board();
     opened.current = next.key;
     setStory(next);
   };
 
+  const picture = !story && (status === 'loading' || status === 'ready' || (offline && answered.current));
   let body: React.ReactNode;
   if (story) {
     body = <StoryRunView runId={story.run_id} storyId={story.story_id} from="Overview" onBack={() => setStory(null)} />;
-  } else if (status === 'loading' || status === 'ready' || (offline && answered.current)) {
+  } else if (picture) {
     body = (
       <div className={`ov ov-page${offline ? ' offline' : ''}`} data-testid="coding-overview">
         <div className="ov-top">
@@ -93,14 +108,36 @@ export function OverviewView({ slot, presses }: { slot: HTMLElement | null; pres
             </div>
           )}
         </div>
-        <FlowGraph
-          stories={status === 'loading' ? [] : shown}
-          engines={engines}
-          lastSeen={offline ? lastSeen : null}
-          focus={opened}
-          onOpen={open}
-          onBoard={board}
-        />
+        <div className="ov-stage">
+          {!(terminal && (larger || !room)) && (
+            <FlowGraph
+              stories={status === 'loading' ? [] : shown}
+              engines={engines}
+              lastSeen={offline ? lastSeen : null}
+              selects={terminal}
+              focus={opened}
+              onOpen={open}
+              onBoard={board}
+            />
+          )}
+          {terminal && (
+            <TerminalPane
+              stories={status === 'loading' ? [] : stories}
+              shown={status === 'loading' ? [] : shown}
+              runs={runs}
+              at={at}
+              lastSeen={offline ? lastSeen : null}
+              loading={status === 'loading'}
+              places={places.current}
+              chosen={followed}
+              onChoose={setFollowed}
+              room={room}
+              onRoom={setRoom}
+              larger={larger}
+              onLarger={setLarger}
+            />
+          )}
+        </div>
       </div>
     );
   } else {
@@ -108,7 +145,18 @@ export function OverviewView({ slot, presses }: { slot: HTMLElement | null; pres
   }
   return (
     <>
-      {slot && createPortal(<Health live={live} />, slot)}
+      {slot && createPortal(
+        <>
+          {picture && (
+            <button type="button" className="ov-tool" aria-pressed={terminal} title="The journal of one story, line by line" onClick={toggle}>
+              <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4l4 4-4 4M9 12h5" /></svg>
+              Terminal
+            </button>
+          )}
+          <Health live={live} />
+        </>,
+        slot,
+      )}
       <div className="flex-1 min-h-0 overflow-auto">{body}</div>
     </>
   );
