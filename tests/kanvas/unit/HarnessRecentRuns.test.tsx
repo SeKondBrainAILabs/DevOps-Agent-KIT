@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals
 import { act, render, renderHook, screen } from '@testing-library/react';
 import { useHarnessRuns } from '../../../renderer/hooks/useHarness';
 import { CodingView } from '../../../renderer/components/features/coding/CodingView';
+import { useUIStore } from '../../../renderer/store/uiStore';
 import { runsToShow, type HarnessRun, type HarnessRunSummary } from '../../../shared/harness-types';
 import { installHarnessApi } from '../fixtures/harness/mockHarness';
 
@@ -110,6 +111,7 @@ describe('useHarnessRuns (KC-S2.1.8)', () => {
     const building = entry(30, 'running');
     const proposal = entry(1, 'awaiting_approval');
     serve([building, ...newestFirst(29, 2), proposal]);
+    useUIStore.setState({ codingView: 'board' });
     render(<CodingView />);
     await pass(0);
     expect(screen.getByTestId(`story-card-S-${building.run_id}`)).toBeInTheDocument();

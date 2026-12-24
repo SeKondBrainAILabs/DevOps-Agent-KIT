@@ -138,6 +138,8 @@ export interface HarnessClusterStatus {
   /** The LiteLLM gateway, reported by harnesses from before ADR 0012. */
   litellm?: { ok: boolean; url?: string; detail?: unknown };
   devops_agent?: { ok: boolean; url?: string; mode?: string };
+  /** The places for stories, from a harness that reports its schedule. */
+  scheduling?: { open_stories?: { used: number; limit: number } };
   /** Per-lane health, when the harness reports it: alias -> status. */
   lanes?: Record<string, { ok: boolean; model?: string | null; detail?: string }>;
 }
