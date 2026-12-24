@@ -132,6 +132,48 @@ export interface HarnessEventsPage {
   cursor: string | null;
 }
 
+/** One entry of a story's output, as the harness records it (KC-S2.1.16; its src/kit_harness/recording.py). */
+export interface HarnessOutputItem {
+  /**
+   * `command` has the command in `text`; `out` one or more lines as printed; `harness` says that the
+   * content of an .env file is left out, `cut` that something else is; `command_end` has `exit` and
+   * `seconds`. A newer harness can send other kinds.
+   */
+  k: 'command' | 'out' | 'harness' | 'cut' | 'command_end' | string;
+  t?: string;
+  /** The story's state and round, such as `qa_functional:2`. */
+  s?: string;
+  /** The same for all items of one command. */
+  id?: string;
+  text?: string;
+  /** Null when the command gave no exit code, as one that was stopped. */
+  exit?: number | null;
+  seconds?: number;
+  /** Of a check of functional QA: its number, how many there are, and its criterion or gate. */
+  n?: number;
+  of?: number;
+  ac?: string;
+  /** Of a command that a parallel Coder attempt ran. */
+  coder_attempt?: number;
+}
+
+export interface HarnessOutputPage {
+  items: HarnessOutputItem[];
+  /** Goes back as `after` for what comes next. */
+  cursor: string;
+  /** Whether more is there already. */
+  more: boolean;
+  /** Whether more can still come. */
+  live: boolean;
+}
+
+/** `after` is a cursor; without one `tail` starts about that many bytes before the end. `limit` is 65536 at most. */
+export interface HarnessOutputQuery {
+  after?: string | null;
+  tail?: number | null;
+  limit?: number | null;
+}
+
 export interface HarnessClusterStatus {
   /** Core AI Backend, the harness's model route since its ADR 0012. */
   core?: { ok: boolean; url?: string | null; detail?: unknown };
@@ -197,6 +239,10 @@ export const HARNESS_ERRORS = {
   UNAUTHORIZED: 'HARNESS_UNAUTHORIZED',
   PROTOCOL: 'HARNESS_PROTOCOL_ERROR',
   TOOL: 'HARNESS_TOOL_ERROR',
+  /** The harness has no such run or story (KC-S2.1.16). */
+  UNKNOWN_STORY: 'HARNESS_UNKNOWN_STORY',
+  /** An older harness, without the route that was asked. */
+  NOT_SUPPORTED: 'HARNESS_NOT_SUPPORTED',
 } as const;
 
 // ---------------------------------------------------------------------------
