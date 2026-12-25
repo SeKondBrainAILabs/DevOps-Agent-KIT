@@ -32,9 +32,10 @@ function Step({ step: { name, mark, ms, since, times }, lastSeen }: { step: Path
   );
 }
 
-export function PathStrip({ story, lastSeen }: { story: OverviewStory; lastSeen: number | null }): React.ReactElement {
+/** `name` is its test id: the list has such a path too, and this one is alone above the terminal. */
+export function PathStrip({ story, lastSeen, name = 'path-strip' }: { story: OverviewStory; lastSeen: number | null; name?: string }): React.ReactElement {
   return (
-    <ol className="ov-path" aria-label={`Path of ${story.story_id}`} data-testid="path-strip">
+    <ol className="ov-path" aria-label={`Path of ${story.story_id}`} data-testid={name}>
       {pathOf(story).map((step) => <Step key={step.name} step={step} lastSeen={lastSeen} />)}
     </ol>
   );

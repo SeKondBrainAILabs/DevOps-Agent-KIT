@@ -1,11 +1,13 @@
 /**
  * OverviewView (KC-S2.1.13): the first view of the Coding tab. One sentence says what KIT Harness does
  * now, and the graph under it shows where every story is. Everything is drawn from one useHarnessLive.
- * The terminal (KC-S2.1.15) opens under the graph.
+ * Under the graph is a box with the list of the stories (KC-S2.1.20) and the terminal (KC-S2.1.15), beside it what
+ * needs the user and what has just finished.
  */
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { cleanText } from '../../../../shared/harness-clean';
 import { durationText, headlineAt, type HeadlineInput, type UsualOf } from '../../../../shared/harness-headline';
 import { overviewAt, STATION_NAMES, type OverviewInput, type OverviewStory } from '../../../../shared/harness-overview';
 import { useHarnessLive, type HarnessLive } from '../../../hooks/useHarnessLive';
@@ -14,12 +16,34 @@ import { useUsualTimes } from '../../../hooks/useUsualTimes';
 import { useUIStore } from '../../../store/uiStore';
 import { FlowGraph, onGraph, useTick } from './FlowGraph';
 import { HarnessOffline } from './HarnessOffline';
+import { JustFinished } from './JustFinished';
+import { NeedsYou } from './NeedsYou';
+import { BoxTabs, inList, OverviewList } from './OverviewList';
 import { StoryRunView } from './StoryRunView';
 import { TerminalPane } from './TerminalPane';
 
 const DAY = 24 * 60 * 60_000;
 /** How often the state is worked out again without news: a card that leaves, or a failure that is final. */
 const AGAIN_MS = 5_000;
+
+const text = (value: unknown) => (typeof value === 'string' ? cleanText(value) : '');
+/** overviewAt makes a text of any reason and any state: what was none before is left out. */
+const word = (value: unknown) => text(value).replace(/\[object \w+\]|^(undefined|null)$/g, '').replace(/^[\s,]+|[\s,]+$/g, '');
+
+/** A story as every panel can draw it, with clean texts. The harness can send anything: what is no text is left out, and so is a story without an id. */
+function readable(story: OverviewStory): OverviewStory[] {
+  const id: unknown = story.story_id;
+  if (typeof id !== 'string' || !id) return [];
+  const title = text(story.title);
+  return [{
+    ...story,
+    // Most titles begin with the id, which stands beside them everywhere.
+    title: `${title} `.startsWith(`${id} `) ? title.slice(id.length + 1) : title,
+    reason: word(story.reason),
+    rawState: word(story.rawState) || null,
+    questions: Array.isArray(story.questions) ? story.questions.map(text).filter(Boolean) : [],
+  }];
+}
 
 /** overviewAt, without the runs that no one can read: one of them must not take the others off the screen. */
 function statesOf(input: OverviewInput, at: number): OverviewStory[] {
@@ -48,13 +72,19 @@ type Places = HeadlineInput['places'];
 /** `slot` is the place in the header of the tab for what belongs to this view, `presses` counts the clicks on its switch. */
 export function OverviewView({ slot, presses }: { slot: HTMLElement | null; presses: number }): React.ReactElement {
   const live = useHarnessLive();
-  const { status, runs, engines, lastSeen, refresh } = live;
+  const { status, list, runs, engines, lastSeen, refresh } = live;
   const offline = status === 'offline';
   const setView = useUIStore((s) => s.setCodingView);
   const setShowSettingsModal = useUIStore((s) => s.setShowSettingsModal);
   const [story, setStory] = useState<OverviewStory | null>(null);
   const opened = useRef<string | null>(null);
-  const [terminal, setTerminal] = useState(false);
+  /** behind: the list is in front of the terminal, which was opened before and keeps its story and its place. */
+  const [box, setBox] = useState<'list' | 'behind' | 'terminal'>('list');
+  const terminal = box === 'terminal';
+  const moved = useRef(false);
+  const main = useRef<HTMLDivElement>(null);
+  /** The row or the button beside the graph that was clicked last: with Back the focus goes to it again. */
+  const clicked = useRef<string | null>(null);
   const [larger, setLarger] = useState(false);
   /** Is there room for the graph and the terminal? */
   const [room, setRoom] = useState(true);
@@ -67,34 +97,49 @@ export function OverviewView({ slot, presses }: { slot: HTMLElement | null; pres
   useEffect(() => {
     // A click on the switch closes the story view, and the focus stays on the switch.
     opened.current = null;
+    clicked.current = null;
     setStory(null);
   }, [presses]);
+  useEffect(() => {
+    if (story || !clicked.current) return;
+    const rows = [...(main.current?.querySelectorAll<HTMLElement>('[data-row]') ?? [])];
+    const key = clicked.current.slice(clicked.current.indexOf(' '));
+    // Its story can stand in another panel by now, or in none.
+    (rows.find((row) => row.dataset.row === clicked.current) ?? rows.find((row) => row.dataset.row!.endsWith(key)) ?? main.current)?.focus();
+    clicked.current = null;
+  }, [story]);
 
   const tick = useTick(AGAIN_MS, offline);
   const { asked, unsure } = useOpenQuestions(live, tick);
   const known = useMemo(() => [...runs, ...asked], [runs, asked]);
   const [stories, shown, at] = useMemo(() => {
     const at = timeOf(live);
-    const all = statesOf({ runs: known, engines }, at);
+    const all = statesOf({ runs: known, engines }, at).flatMap(readable);
     return [all, onGraph(all, at), at] as const;
   }, [known, engines, lastSeen, tick]);
   const usual = useUsualTimes(live, stories);
+  const splitting = list.filter((run) => run.status === 'decomposing').length;
 
   const board = () => setView('board');
   const toggle = () => {
-    setTerminal(!terminal);
+    setBox(terminal ? 'list' : 'terminal');
     // It opens beside the graph again.
     setLarger(false);
   };
-  const open = (next: OverviewStory) => {
-    // The open terminal shows the story of the card that is clicked.
-    if (terminal) return setFollowed(next.key);
+  const openView = (next: OverviewStory) => {
     // A held run is approved as a whole, and that stands on the board.
     if (next.ask === 'run') return board();
-    opened.current = next.key;
+    opened.current = clicked.current ? null : next.key;
+    if (box === 'behind') setBox('list');
     setStory(next);
   };
+  /** The open terminal shows the story of the card or the row that is clicked. */
+  const open = (next: OverviewStory) => (terminal ? setFollowed(next.key) : openView(next));
 
+  const loading = status === 'loading';
+  const away = offline ? lastSeen : null;
+  const listed = useMemo(() => inList(stories, at), [stories, at]);
+  const tabs = <BoxTabs terminal={terminal} offline={offline} moved={moved} onTerminal={(to) => setBox(to ? 'terminal' : 'behind')} />;
   const picture = !story && (status === 'loading' || status === 'ready' || (offline && answered.current));
   let body: React.ReactNode;
   if (story) {
@@ -103,7 +148,7 @@ export function OverviewView({ slot, presses }: { slot: HTMLElement | null; pres
     body = (
       <div className={`ov ov-page${offline ? ' offline' : ''}`} data-testid="coding-overview">
         <div className="ov-top">
-          <Headline live={live} stories={stories} usual={usual} places={places.current} unsure={unsure} />
+          <Headline live={live} stories={stories} usual={usual} places={places.current} splitting={splitting} unsure={unsure} />
           {offline && (
             <div className="ov-banner" data-testid="overview-offline">
               <span>
@@ -113,36 +158,61 @@ export function OverviewView({ slot, presses }: { slot: HTMLElement | null; pres
             </div>
           )}
         </div>
-        <div className="ov-stage">
-          {!(terminal && (larger || !room)) && (
-            <FlowGraph
-              stories={status === 'loading' ? [] : shown}
-              engines={engines}
-              usual={usual}
-              lastSeen={offline ? lastSeen : null}
-              selects={terminal}
-              focus={opened}
-              onOpen={open}
-              onBoard={board}
-            />
-          )}
-          {terminal && (
-            <TerminalPane
-              stories={status === 'loading' ? [] : stories}
-              shown={status === 'loading' ? [] : shown}
-              runs={known}
-              at={at}
-              lastSeen={offline ? lastSeen : null}
-              loading={status === 'loading'}
-              places={places.current}
-              chosen={followed}
-              onChoose={setFollowed}
-              room={room}
-              onRoom={setRoom}
-              larger={larger}
-              onLarger={setLarger}
-            />
-          )}
+        <div
+          ref={main}
+          className="ov-main"
+          tabIndex={-1}
+          onClickCapture={({ target }) => { clicked.current = (target as Element).closest<HTMLElement>('[data-row]')?.dataset.row ?? null; }}
+        >
+          <div className="ov-stage">
+            {!(terminal && (larger || !room)) && (
+              <FlowGraph
+                stories={loading ? [] : shown}
+                engines={engines}
+                usual={usual}
+                lastSeen={away}
+                selects={terminal}
+                focus={opened}
+                onOpen={open}
+                onBoard={board}
+              />
+            )}
+            {box !== 'list' && (
+              <TerminalPane
+                stories={loading ? [] : stories}
+                shown={loading ? [] : shown}
+                runs={known}
+                at={at}
+                lastSeen={away}
+                loading={loading}
+                places={places.current}
+                chosen={followed}
+                onChoose={setFollowed}
+                room={room}
+                onRoom={setRoom}
+                larger={larger}
+                onLarger={setLarger}
+                hidden={!terminal}
+                tabs={terminal ? tabs : null}
+              />
+            )}
+            {!terminal && (
+              <OverviewList
+                stories={loading ? [] : listed}
+                all={stories}
+                usual={usual}
+                splitting={loading ? 0 : splitting}
+                lastSeen={away}
+                loading={loading}
+                tabs={tabs}
+                onOpen={openView}
+              />
+            )}
+          </div>
+          <div className="ov-side">
+            <NeedsYou stories={loading ? [] : listed} lastSeen={away} onOpen={openView} />
+            <JustFinished stories={loading ? [] : stories} lastSeen={away} loading={loading} selects={terminal} onOpen={open} />
+          </div>
         </div>
       </div>
     );
@@ -174,8 +244,8 @@ function Ago({ time }: { time: number }): React.ReactElement {
 }
 
 /** The sentence and the line under it. Its times count up, so it draws itself again and nothing else. */
-function Headline({ live, stories, usual, places, unsure }: {
-  live: HarnessLive; stories: OverviewStory[]; usual: UsualOf; places: Places; unsure: boolean;
+function Headline({ live, stories, usual, places, splitting, unsure }: {
+  live: HarnessLive; stories: OverviewStory[]; usual: UsualOf; places: Places; splitting: number; unsure: boolean;
 }): React.ReactElement {
   const { list, runs } = live;
   const offline = live.status === 'offline';
@@ -194,7 +264,7 @@ function Headline({ live, stories, usual, places, unsure }: {
     usual,
     places,
     unsure,
-    splitting: list.filter((run) => run.status === 'decomposing').length,
+    splitting,
     partial: list.some((run) => !read.has(run.run_id) && Date.parse(run.created_at) >= from),
   });
   const work = stories.filter((s) => s.kind === 'work');

@@ -17,16 +17,18 @@ const SCROLLBAR = 6;
 
 /** On a card narrower than this the id and a time fill the line. */
 const TIGHT = 90;
+/** Who wants to be drawn again, by the time between two turns: all of them share one timer, so that React draws them at once. */
+const TICKING = new Map<number, { timer: ReturnType<typeof setInterval>; all: Set<() => void> }>();
 
 /** How long the card of a story that ended stays in the graph. */
 const STAYS: Partial<Record<StoryKind, number>> = { done: 6 * MINUTE, cancelled: 6 * MINUTE, failed: 25 * MINUTE };
 /** The order of the cards at a station. When not all have room, the last ones are only counted. */
-const ORDER: StoryKind[] = ['needs_you', 'work', 'waiting', 'paused', 'failed', 'done', 'cancelled'];
+const ORDER: StoryKind[] = ['needs_you', 'work', 'waiting', 'paused', 'unknown', 'failed', 'done', 'cancelled'];
 const ASKS: Record<StoryAsk, string> = {
   plan: 'Approve plan', run: 'Approve run', answer: 'Your answer', resume_change: 'Resume',
 };
 /** The word for an end, and the sign for a narrow card. */
-const ENDS: Partial<Record<StoryKind, [string, string]>> = {
+export const ENDS: Partial<Record<StoryKind, [string, string]>> = {
   done: ['done', '✓'], failed: ['failed', '✗'], cancelled: ['stopped', '–'],
 };
 
@@ -70,8 +72,20 @@ export function useTick(ms: number, still = false): number {
   const [tick, again] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
     if (still) return undefined;
-    const timer = setInterval(again, ms);
-    return () => clearInterval(timer);
+    let clock = TICKING.get(ms);
+    if (!clock) {
+      const all = new Set<() => void>();
+      clock = { all, timer: setInterval(() => all.forEach((draw) => draw()), ms) };
+      TICKING.set(ms, clock);
+    }
+    const { all, timer } = clock;
+    all.add(again);
+    return () => {
+      all.delete(again);
+      if (all.size) return;
+      clearInterval(timer);
+      TICKING.delete(ms);
+    };
   }, [ms, still]);
   return tick;
 }
@@ -91,6 +105,10 @@ export function asShown(story: OverviewStory): OverviewStory {
   };
 }
 
+/** What needs the user comes first, and of each kind the one that is there longest. */
+export const byUrgency = (at: number) => (a: OverviewStory, b: OverviewStory) =>
+  ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind) || (a.since ?? at) - (b.since ?? at);
+
 /** The stories that have a card, in the order of their cards. An old question has none. */
 export function onGraph(stories: OverviewStory[], at: number): OverviewStory[] {
   const stays = ({ kind, since }: OverviewStory) => {
@@ -100,7 +118,7 @@ export function onGraph(stories: OverviewStory[], at: number): OverviewStory[] {
   return stories
     .map(asShown)
     .filter((s) => s.station !== null && !isOldQuestion(s, at) && stays(s))
-    .sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind) || (a.since ?? at) - (b.since ?? at));
+    .sort(byUrgency(at));
 }
 
 /**

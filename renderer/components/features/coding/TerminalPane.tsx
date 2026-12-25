@@ -43,6 +43,10 @@ interface TerminalPaneProps {
   onRoom: (room: boolean) => void;
   larger: boolean;
   onLarger: (larger: boolean) => void;
+  /** The list is in front of it: it asks for nothing and is not drawn anew then, and has its story and its place when it comes back. */
+  hidden: boolean;
+  /** The tabs of the box; null while it is hidden. */
+  tabs: React.ReactNode;
 }
 
 /** A fault while a story is drawn stays here: the row of stories, the graph and the headline go on. */
@@ -71,8 +75,8 @@ export function TerminalPane(props: TerminalPaneProps): React.ReactElement {
     return () => watch.disconnect();
   }, [onRoom]);
   return (
-    <div ref={mark} className="contents">
-      <Pane {...props} />
+    <div ref={mark} className={props.hidden ? undefined : 'contents'} hidden={props.hidden}>
+      <KeptPane {...props} />
     </div>
   );
 }
@@ -85,7 +89,7 @@ function whereabouts({ kind, station, visits }: OverviewStory, offline: boolean)
   return kind === 'cancelled' ? (visits.length ? 'stopped' : 'not started') : kind === 'unknown' ? 'unknown state' : kind;
 }
 
-function Pane({ stories, shown, runs, at, lastSeen, loading, places, chosen, onChoose, room, larger, onLarger }: TerminalPaneProps): React.ReactElement {
+function Pane({ stories, shown, runs, at, lastSeen, loading, places, chosen, onChoose, room, larger, onLarger, hidden, tabs }: TerminalPaneProps): React.ReactElement {
   const active = shown.filter(({ kind }) => kind === 'needs_you' || kind === 'work');
   const story = useMemo(() => {
     const newest = [...stories].filter(({ visits }) => visits.length).sort((a, b) => (b.since ?? 0) - (a.since ?? 0));
@@ -107,7 +111,7 @@ function Pane({ stories, shown, runs, at, lastSeen, loading, places, chosen, onC
       {(larger || !room) && story && <Guard key={story.key}><PathStrip story={story} lastSeen={lastSeen} /></Guard>}
       <section className="ov-box" aria-label="Terminal" data-testid="terminal">
         <div className="ov-tabs">
-          <h2>Terminal</h2>
+          {tabs}
           <Row label="Stories" at={story?.key}>
             {buttons.map((one) => {
               const twice = buttons.some((other) => other !== one && other.story_id === one.story_id) && one.startedAt;
@@ -122,7 +126,7 @@ function Pane({ stories, shown, runs, at, lastSeen, loading, places, chosen, onC
         </div>
         <p role="status" className="sr-only">{story && `The terminal shows ${story.story_id}`}</p>
         {story && run ? (
-          <Guard key={story.key}><Output story={story} run={run} at={at} lastSeen={lastSeen} places={places} old={old.current} /></Guard>
+          <Guard key={story.key}><Output story={story} run={run} at={at} lastSeen={lastSeen} places={places} old={old.current} hidden={hidden} /></Guard>
         ) : (
           <div className="ov-tty"><p className="ov-line move"><time /><span>{loading ? 'Connecting to KIT Harness…' : 'There is no story to show yet.'}</span></p></div>
         )}
@@ -130,6 +134,9 @@ function Pane({ stories, shown, runs, at, lastSeen, loading, places, chosen, onC
     </>
   );
 }
+
+/** Drawn once more when it is hidden, so that it stops asking, and then not before it is back. */
+const KeptPane = memo(Pane, (was, is) => was.hidden && is.hidden);
 
 /** A row of buttons that scrolls sideways, with the pressed one in view. */
 function Row({ label, at, children }: { label: string; at: unknown; children: React.ReactNode }): React.ReactElement {
@@ -159,13 +166,14 @@ interface Held {
 
 const OLD_NOTES: Record<ReadOutput['state'], string> = { unread: NOT_READ, old: JOURNAL_ONLY, none: NOTHING_KEPT, some: NONE_HERE };
 
-function Output({ story, run, at, lastSeen, places, old }: {
+function Output({ story, run, at, lastSeen, places, old, hidden }: {
   story: OverviewStory;
   run: OverviewRun;
   at: number;
   lastSeen: number | null;
   places: HeadlineInput['places'];
   old: Set<string>;
+  hidden: boolean;
 }): React.ReactElement {
   const { visits, lines } = useMemo(() => journalOf(story, run, at), [story, run, at]);
   const [held, setHeld] = useState<Held | null>(null);
@@ -178,7 +186,7 @@ function Output({ story, run, at, lastSeen, places, old }: {
   const index = Math.min(held?.visit ?? last, last);
   const visit: JournalVisit | undefined = visits[index];
   const older = held?.by === 'visit';
-  const { state, output, older: unread, readOlder } = useStoryOutput(story.run_id, story.story_id, story.kind === 'work', offline, old);
+  const { state, output, older: unread, readOlder } = useStoryOutput(story.run_id, story.story_id, story.kind === 'work', offline || hidden, old);
   const mine = useMemo(() => outputIn(output, visits, index), [output, visits, index]);
   const [all, printed] = useMemo(() => {
     if (!visit) return [inOrder(lines, []), 0];
