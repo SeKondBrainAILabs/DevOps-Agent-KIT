@@ -37,6 +37,8 @@ export interface HarnessRunSummary {
   stories: Record<string, number>;
   /** Repos the run's stories target: a repo name, owner/name, or an absolute checkout path. */
   repos?: string[];
+  /** From a newer harness: the blocked stories, since when, and the newest later run with the same story that was not cancelled. */
+  blocked?: { id: string; since: string | null; later_run: string | null }[];
 }
 
 export interface HarnessStorySummary {
