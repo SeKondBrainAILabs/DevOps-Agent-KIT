@@ -1,7 +1,10 @@
 /**
- * The events of finished runs (KC-S2.1.18), read through window.api.harness.events. This is the one place
- * that reads them once and keeps them, also while the Overview is closed. Runs that are still going, and
+ * The events of finished runs (KC-S2.1.18), read through window.api.harness.events. For the usual times they
+ * are read once here and kept, also while the Overview is closed. Runs that are still going, and
  * the newest finished ones that may get a change, are followed by useHarnessLive.
+ *
+ * useOpenQuestions reads the runs with a question by itself, with useReads and inTurn (KC-S2.1.19), under the same
+ * limits. It does not take the events that are kept here, as they can be older than the last answer of the user.
  */
 
 import { useEffect, useRef, useState } from 'react';
@@ -41,49 +44,53 @@ function call(id: string): Promise<HarnessFrame[] | undefined> {
   return mine;
 }
 
-/** The events of a run, null when they cannot be read, undefined when `may` says no as its turn comes. */
-function read(id: string, may: () => boolean): Promise<HarnessFrame[] | null | undefined> {
+/** What a call brings, null when it brings nothing, undefined when `may` says no as its turn comes. */
+export function inTurn<A>(may: () => boolean, ask: () => Promise<A | undefined>): Promise<A | null | undefined> {
   const lane = turn++ % AT_ONCE;
-  const mine = lanes[lane].then(async () => {
-    if (!may()) return undefined;
-    const frames = kept.get(id) ?? (await (calling.get(id) ?? call(id)));
-    if (frames) keep(id, frames);
-    return frames ?? null;
-  }).catch(() => null);
+  const mine = lanes[lane].then(async () => (may() ? ((await ask()) ?? null) : undefined)).catch(() => null);
   lanes[lane] = mine;
   return mine;
 }
 
+/** What `take` makes of the events of each run, null for a run that cannot be read. */
+export function useRunEvents<T>(ids: string[], ready: boolean, take: (frames: HarnessFrame[]) => T): ReadonlyMap<string, T | null> {
+  return useReads(ids, ready, async (id, may) => {
+    const frames = await inTurn(may, async () => {
+      const mine = kept.get(id) ?? (await (calling.get(id) ?? call(id)));
+      if (mine) keep(id, mine);
+      return mine;
+    });
+    return frames && take(frames);
+  });
+}
+
+/** When something may be asked for that was tried before: some time after its first try, or never again. */
+export function againAt({ value, tries, at }: { value: unknown; tries: number; at: number }): number {
+  return value === null && tries < TRIES ? at + AGAIN_MS : Infinity;
+}
+
+type Read<T> = (id: string, may: () => boolean) => Promise<T | null | undefined>;
+
 /**
- * What `take` makes of the events of each run, null for a run that cannot be read. The map changes only once
+ * What `read` gives for each of `ids`, null for one that cannot be read. The map changes only once
  * all of `ids` were tried, so the screen is not drawn again for each run. No call starts while `ready` is
  * false or the window is hidden; it goes on from there afterwards.
  */
-export function useRunEvents<T>(ids: string[], ready: boolean, take: (frames: HarnessFrame[]) => T): ReadonlyMap<string, T | null> {
+export function useReads<T>(ids: string[], ready: boolean, read: Read<T>): ReadonlyMap<string, T | null> {
   const [all, setAll] = useState<ReadonlyMap<string, T | null>>(new Map());
   const got = useRef(new Map<string, { value: T | null; tries: number; at: number }>()).current;
   useEffect(() => {
     let stopped = false;
     const may = () => !stopped && ready && !document.hidden;
-    /** When a run may be asked for: at once, some time after its first try, or never again. */
-    const dueAt = (id: string) => {
-      const last = got.get(id);
-      if (!last) return 0;
-      return last.value === null && last.tries < TRIES ? last.at + AGAIN_MS : Infinity;
-    };
+    const dueAt = (id: string) => (got.has(id) ? againAt(got.get(id)!) : 0);
     const isDue = (id: string) => dueAt(id) <= Date.now();
     const calls = loop(async () => {
       if (!may()) return REST_MS;
       await Promise.all(ids.filter(isDue).map(async (id) => {
-        const frames = await read(id, () => may() && isDue(id));
+        // No one can read an answer that throws: the run is left out like one without an answer.
+        const value = await read(id, () => may() && isDue(id)).catch(() => null);
         // Not tried, or a call that began before `ids` or `ready` changed has said it already.
-        if (frames === undefined || !isDue(id)) return;
-        let value: T | null = null;
-        try {
-          value = frames && take(frames);
-        } catch {
-          // No one can read this answer: the run is left out like one without an answer.
-        }
+        if (value === undefined || !isDue(id)) return;
         got.set(id, { value, tries: (got.get(id)?.tries ?? 0) + 1, at: Date.now() });
       }));
       if (!stopped && ids.every((id) => got.has(id))) {

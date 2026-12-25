@@ -9,6 +9,7 @@ import { createPortal } from 'react-dom';
 import { durationText, headlineAt, type HeadlineInput, type UsualOf } from '../../../../shared/harness-headline';
 import { overviewAt, STATION_NAMES, type OverviewInput, type OverviewStory } from '../../../../shared/harness-overview';
 import { useHarnessLive, type HarnessLive } from '../../../hooks/useHarnessLive';
+import { useOpenQuestions } from '../../../hooks/useOpenQuestions';
 import { useUsualTimes } from '../../../hooks/useUsualTimes';
 import { useUIStore } from '../../../store/uiStore';
 import { FlowGraph, onGraph, useTick } from './FlowGraph';
@@ -70,11 +71,13 @@ export function OverviewView({ slot, presses }: { slot: HTMLElement | null; pres
   }, [presses]);
 
   const tick = useTick(AGAIN_MS, offline);
+  const { asked, unsure } = useOpenQuestions(live, tick);
+  const known = useMemo(() => [...runs, ...asked], [runs, asked]);
   const [stories, shown, at] = useMemo(() => {
     const at = timeOf(live);
-    const all = statesOf({ runs, engines }, at);
+    const all = statesOf({ runs: known, engines }, at);
     return [all, onGraph(all, at), at] as const;
-  }, [runs, engines, lastSeen, tick]);
+  }, [known, engines, lastSeen, tick]);
   const usual = useUsualTimes(live, stories);
 
   const board = () => setView('board');
@@ -100,7 +103,7 @@ export function OverviewView({ slot, presses }: { slot: HTMLElement | null; pres
     body = (
       <div className={`ov ov-page${offline ? ' offline' : ''}`} data-testid="coding-overview">
         <div className="ov-top">
-          <Headline live={live} stories={stories} usual={usual} places={places.current} />
+          <Headline live={live} stories={stories} usual={usual} places={places.current} unsure={unsure} />
           {offline && (
             <div className="ov-banner" data-testid="overview-offline">
               <span>
@@ -127,7 +130,7 @@ export function OverviewView({ slot, presses }: { slot: HTMLElement | null; pres
             <TerminalPane
               stories={status === 'loading' ? [] : stories}
               shown={status === 'loading' ? [] : shown}
-              runs={runs}
+              runs={known}
               at={at}
               lastSeen={offline ? lastSeen : null}
               loading={status === 'loading'}
@@ -171,7 +174,9 @@ function Ago({ time }: { time: number }): React.ReactElement {
 }
 
 /** The sentence and the line under it. Its times count up, so it draws itself again and nothing else. */
-function Headline({ live, stories, usual, places }: { live: HarnessLive; stories: OverviewStory[]; usual: UsualOf; places: Places }): React.ReactElement {
+function Headline({ live, stories, usual, places, unsure }: {
+  live: HarnessLive; stories: OverviewStory[]; usual: UsualOf; places: Places; unsure: boolean;
+}): React.ReactElement {
   const { list, runs } = live;
   const offline = live.status === 'offline';
   useTick(1000, offline);
@@ -188,6 +193,7 @@ function Headline({ live, stories, usual, places }: { live: HarnessLive; stories
     lastSeen,
     usual,
     places,
+    unsure,
     splitting: list.filter((run) => run.status === 'decomposing').length,
     partial: list.some((run) => !read.has(run.run_id) && Date.parse(run.created_at) >= from),
   });

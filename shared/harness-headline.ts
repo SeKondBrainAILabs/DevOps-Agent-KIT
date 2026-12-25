@@ -36,6 +36,8 @@ export interface HeadlineInput {
   splitting?: number;
   /** Not every run of the day was read, so the results of the day are "at least" so many. */
   partial?: boolean;
+  /** Not every question is known yet: then the headline does not say that nothing needs the user. */
+  unsure?: boolean;
 }
 
 export interface HeadlinePart {
@@ -103,7 +105,7 @@ export function count(n: number, one: string, many = `${one}s`): string {
 
 /** The sentence of the headline: its weighty start and what goes on after it. */
 function sentence(input: HeadlineInput, old: OverviewStory[], ended: OverviewStory[]): Omit<Headline, 'second'> {
-  const { stories, now, lastSeen = null, usual, splitting = 0 } = input;
+  const { stories, now, lastSeen = null, usual, splitting = 0, unsure } = input;
   const at = lastSeen ?? now;
   // Of a harness that does not answer only the past is known.
   const say = (present: string, past: string) => (lastSeen === null ? present : past);
@@ -122,7 +124,8 @@ function sentence(input: HeadlineInput, old: OverviewStory[], ended: OverviewSto
   const being = splitting === 1 ? say('is', 'was') : say('are', 'were');
   const splits = splitting ? `${count(splitting, 'run')} ${being} being split into stories` : '';
   const idle = say('Nothing is at work', 'Nothing was at work');
-  const calm = questions || say('nothing needs you', 'nothing needed you');
+  const calm = questions || (unsure ? '' : say('nothing needs you', 'nothing needed you'));
+  const both = (first: string) => (calm ? `${first}, ${calm}` : first);
 
   const going = work.length + waiting.length + paused.length + unknown.length;
   let main: string;
@@ -134,17 +137,17 @@ function sentence(input: HeadlineInput, old: OverviewStory[], ended: OverviewSto
     const where = station ? ` ${say('is in', 'in')} ${STATION_NAMES[station]}` : '';
     main = `1 story ${say('at work', 'was at work')}: ${story_id}${where}${lasting(since)}`;
     if (middle) clause = `, usual ${durationText(middle)}`;
-    then = [`${say('Nothing waits', 'Nothing waited')}, ${calm}`, splits];
+    then = [both(say('Nothing waits', 'Nothing waited')), splits];
   } else if (going === 1 && !who && waiting.length) {
     main = `1 story ${say('waits', 'waited')}: ${waiting[0].story_id}${lasting(waiting[0].since)}`;
-    then = [`${idle}, ${calm}`, splits];
+    then = [both(idle), splits];
   } else if (going || who) {
     const were = work.length === 1 ? 'was at work' : 'were at work';
     main = work.length ? `${count(work.length, 'story', 'stories')} ${say('at work', were)}` : idle;
     if (going) clause = `, ${waiting.length || 'none'} ${say('waiting', 'waited')}`;
     if (paused.length) clause += `, ${paused.length} paused`;
     if (unknown.length) clause += `, ${unknown.length} in an unknown state`;
-    then = [who ? questions : calm[0].toUpperCase() + calm.slice(1), splits];
+    then = [who ? questions : calm.charAt(0).toUpperCase() + calm.slice(1), splits];
   } else if (splits) {
     main = splits;
     then = [questions];
