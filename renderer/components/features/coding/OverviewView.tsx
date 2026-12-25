@@ -6,9 +6,10 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { durationText, headlineAt, type HeadlineInput } from '../../../../shared/harness-headline';
+import { durationText, headlineAt, type HeadlineInput, type UsualOf } from '../../../../shared/harness-headline';
 import { overviewAt, STATION_NAMES, type OverviewInput, type OverviewStory } from '../../../../shared/harness-overview';
 import { useHarnessLive, type HarnessLive } from '../../../hooks/useHarnessLive';
+import { useUsualTimes } from '../../../hooks/useUsualTimes';
 import { useUIStore } from '../../../store/uiStore';
 import { FlowGraph, onGraph, useTick } from './FlowGraph';
 import { HarnessOffline } from './HarnessOffline';
@@ -74,6 +75,7 @@ export function OverviewView({ slot, presses }: { slot: HTMLElement | null; pres
     const all = statesOf({ runs, engines }, at);
     return [all, onGraph(all, at), at] as const;
   }, [runs, engines, lastSeen, tick]);
+  const usual = useUsualTimes(live, stories);
 
   const board = () => setView('board');
   const toggle = () => {
@@ -98,7 +100,7 @@ export function OverviewView({ slot, presses }: { slot: HTMLElement | null; pres
     body = (
       <div className={`ov ov-page${offline ? ' offline' : ''}`} data-testid="coding-overview">
         <div className="ov-top">
-          <Headline live={live} stories={stories} places={places.current} />
+          <Headline live={live} stories={stories} usual={usual} places={places.current} />
           {offline && (
             <div className="ov-banner" data-testid="overview-offline">
               <span>
@@ -113,6 +115,7 @@ export function OverviewView({ slot, presses }: { slot: HTMLElement | null; pres
             <FlowGraph
               stories={status === 'loading' ? [] : shown}
               engines={engines}
+              usual={usual}
               lastSeen={offline ? lastSeen : null}
               selects={terminal}
               focus={opened}
@@ -168,7 +171,7 @@ function Ago({ time }: { time: number }): React.ReactElement {
 }
 
 /** The sentence and the line under it. Its times count up, so it draws itself again and nothing else. */
-function Headline({ live, stories, places }: { live: HarnessLive; stories: OverviewStory[]; places: Places }): React.ReactElement {
+function Headline({ live, stories, usual, places }: { live: HarnessLive; stories: OverviewStory[]; usual: UsualOf; places: Places }): React.ReactElement {
   const { list, runs } = live;
   const offline = live.status === 'offline';
   useTick(1000, offline);
@@ -183,12 +186,14 @@ function Headline({ live, stories, places }: { live: HarnessLive; stories: Overv
     stories,
     now,
     lastSeen,
+    usual,
     places,
     splitting: list.filter((run) => run.status === 'decomposing').length,
     partial: list.some((run) => !read.has(run.run_id) && Date.parse(run.created_at) >= from),
   });
   const work = stories.filter((s) => s.kind === 'work');
   const waiting = stories.filter((s) => s.kind === 'waiting').length;
+  const late = second.find(({ tone }) => tone === 'late')?.text ?? '';
   const whereabouts = work.map((s) => `${s.story_id} in ${s.station ? STATION_NAMES[s.station] : 'an unknown state'}`);
   return (
     <>
@@ -207,7 +212,7 @@ function Headline({ live, stories, places }: { live: HarnessLive; stories: Overv
       </div>
       {/* Spoken when a story moves or a count changes, and not with each second. */}
       <p role="status" className="sr-only" data-testid="overview-spoken">
-        {offline ? '' : [needsYou, `${work.length} at work`, `${waiting} waiting`, ...whereabouts].filter(Boolean).join(', ')}
+        {offline ? '' : [needsYou, `${work.length} at work`, `${waiting} waiting`, ...whereabouts, late].filter(Boolean).join(', ')}
       </p>
     </>
   );
