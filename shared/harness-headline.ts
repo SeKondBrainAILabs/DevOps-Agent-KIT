@@ -103,6 +103,17 @@ export function count(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
+/** Has the story come to a result? One that never began has none: nobody approved it, or its run was cancelled or ended without it. */
+export function hasEnded({ kind, visits }: OverviewStory): boolean {
+  return kind === 'done' || kind === 'failed' || (kind === 'cancelled' && visits.length > 0);
+}
+
+/** Such as "2 runs are being split into stories", and nothing when there is none. */
+export function splitText(runs: number, lastSeen: number | null): string {
+  const being = runs === 1 ? (lastSeen === null ? 'is' : 'was') : lastSeen === null ? 'are' : 'were';
+  return runs ? `${count(runs, 'run')} ${being} being split into stories` : '';
+}
+
 /** The sentence of the headline: its weighty start and what goes on after it. */
 function sentence(input: HeadlineInput, old: OverviewStory[], ended: OverviewStory[]): Omit<Headline, 'second'> {
   const { stories, now, lastSeen = null, usual, splitting = 0, unsure } = input;
@@ -121,8 +132,7 @@ function sentence(input: HeadlineInput, old: OverviewStory[], ended: OverviewSto
 
   const stillNeed = say(old.length === 1 ? 'needs' : 'need', 'needed');
   const questions = old.length ? `${count(old.length, 'old question')} still ${stillNeed} you` : '';
-  const being = splitting === 1 ? say('is', 'was') : say('are', 'were');
-  const splits = splitting ? `${count(splitting, 'run')} ${being} being split into stories` : '';
+  const splits = splitText(splitting, lastSeen);
   const idle = say('Nothing is at work', 'Nothing was at work');
   const calm = questions || (unsure ? '' : say('nothing needs you', 'nothing needed you'));
   const both = (first: string) => (calm ? `${first}, ${calm}` : first);
@@ -197,7 +207,6 @@ function secondLine(input: HeadlineInput, old: OverviewStory[], ended: OverviewS
 export function headlineAt(input: HeadlineInput): Headline {
   const { stories } = input;
   const old = stories.filter((s) => isOldQuestion(s, input.lastSeen ?? input.now));
-  // A story that was cancelled before it began is no result: it was a proposal that nobody approved.
-  const ended = stories.filter(({ kind, visits }) => kind === 'done' || kind === 'failed' || (kind === 'cancelled' && visits.length > 0));
+  const ended = stories.filter(hasEnded);
   return { ...sentence(input, old, ended), second: secondLine(input, old, ended) };
 }
