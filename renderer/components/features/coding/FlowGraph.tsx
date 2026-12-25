@@ -5,7 +5,7 @@
  */
 
 import React, { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
-import { dayText, durationText, isOldQuestion } from '../../../../shared/harness-headline';
+import { dayText, durationText, isLate, isOldQuestion, usualAt, type UsualOf, type UsualTime } from '../../../../shared/harness-headline';
 import { STATION_NAMES } from '../../../../shared/harness-overview';
 import type { OverviewInput, OverviewStory, Station, StoryAsk, StoryKind } from '../../../../shared/harness-overview';
 import { FLOW_STATIONS, flowLayout, type FlowStation } from './flowLayout';
@@ -14,6 +14,9 @@ const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 /** The room that a scrollbar takes (globals.css). */
 const SCROLLBAR = 6;
+
+/** On a card narrower than this the id and a time fill the line. */
+const TIGHT = 90;
 
 /** How long the card of a story that ended stays in the graph. */
 const STAYS: Partial<Record<StoryKind, number>> = { done: 6 * MINUTE, cancelled: 6 * MINUTE, failed: 25 * MINUTE };
@@ -155,6 +158,23 @@ function CardTime({ since, lastSeen, narrow }: { since: number; lastSeen: number
   return <time>{cardTime((lastSeen ?? Date.now()) - since, narrow)}</time>;
 }
 
+/** The time in the station against the usual one, which has a mark. The bar is full when the story is late. It counts up like the time. */
+function UsualBar({ story, time, lastSeen, width, narrow }: {
+  story: OverviewStory; time: UsualTime; lastSeen: number | null; width: number; narrow: boolean;
+}): React.ReactElement {
+  useTick(1000, lastSeen !== null);
+  const now = lastSeen ?? Date.now();
+  const late = isLate(story, now, { [story.station!]: time });
+  const share = (ms: number) => `${Math.min(100, (100 * ms) / (time.lateAfter ?? time.nineInTen)).toFixed(1)}%`;
+  const usual = `~${durationText(time.usual)}`;
+  return (
+    <span className={`ov-usual${late ? ' late' : ''}`}>
+      <i><i style={{ width: share(now - story.since!) }} /><u style={{ left: share(time.usual) }} /></i>
+      {width >= TIGHT && <em>{!late ? (narrow ? usual.replace(/ /g, '').replace('min', 'm') : usual) : narrow ? 'late' : `late, ${usual}`}</em>}
+    </span>
+  );
+}
+
 /** The second line of a card. */
 function noteOf(story: OverviewStory, offline: boolean): string {
   const { kind, ask, back, reason, change, pr_url } = story;
@@ -172,6 +192,7 @@ interface FlowGraphProps {
   stories: OverviewStory[];
   /** The alias each role is set to now. */
   engines: OverviewInput['engines'];
+  usual: UsualOf;
   /** Set while the harness does not answer: nothing moves, counts or opens then. */
   lastSeen: number | null;
   /** A click on a card only selects its story, for the terminal: that needs no harness. */
@@ -182,7 +203,7 @@ interface FlowGraphProps {
   onBoard: () => void;
 }
 
-export function FlowGraph({ stories, engines, lastSeen, selects, focus, onOpen, onBoard }: FlowGraphProps): React.ReactElement {
+export function FlowGraph({ stories, engines, usual, lastSeen, selects, focus, onOpen, onBoard }: FlowGraphProps): React.ReactElement {
   const frame = useRef<HTMLElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
   useLayoutEffect(() => {
@@ -251,15 +272,18 @@ export function FlowGraph({ stories, engines, lastSeen, selects, focus, onOpen, 
               const { kind, since, round, startedAt } = story;
               const narrow = box.width < roomy;
               const note = noteOf(story, offline);
-              // An id and a time fill the line of a small card. Only a title gives way to the time.
-              const timed = box.width >= 90 || note === story.title;
+              const time = kind === 'work' && since !== null ? usualAt(story, usual) : undefined;
+              // Only a title, or the bar, gives way to the time.
+              const timed = box.width >= TIGHT || note === story.title || time;
+              const pace = time && `${isLate(story, lastSeen ?? Date.now(), usual) ? 'longer than usual, ' : ''}usual ${durationText(time.usual)}`;
               const now = [station.name, round.text, ENDS[kind]?.[0]].filter(Boolean).join(', ');
               const ran = startedAt && `Run from ${dayText(startedAt)}, ${new Date(startedAt).toTimeString().slice(0, 5)}`;
               const twice = stories.some((other) => other !== story && other.story_id === story.story_id);
-              const words = [story.story_id, now, note === story.title || note === `at ${station.name}` ? '' : note, twice && ran];
+              const words = [story.story_id, now, note === story.title || note === `at ${station.name}` ? '' : note, pace, twice && ran];
               const facts = [
                 `${story.story_id}: ${story.title}`,
                 now,
+                pace,
                 offline ? '' : story.reason,
                 ran,
               ];
@@ -282,7 +306,7 @@ export function FlowGraph({ stories, engines, lastSeen, selects, focus, onOpen, 
                   ) : (
                     timed && since !== null && <CardTime since={since} lastSeen={lastSeen} narrow={narrow} />
                   )}
-                  <span>{note}</span>
+                  {time ? <UsualBar story={story} time={time} lastSeen={lastSeen} width={box.width} narrow={narrow} /> : <span>{note}</span>}
                 </button>
               );
             }),

@@ -15,8 +15,12 @@ export interface UsualTime {
   usual: number;
   /** 9 in 10 stays are not longer than this. */
   nineInTen: number;
+  /** From here on a story is late; without it after `nineInTen`. */
+  lateAfter?: number;
 }
 export type UsualTimes = Partial<Record<Station, UsualTime>>;
+/** The usual times that hold for a story, such as those of its repository. */
+export type UsualOf = (story: OverviewStory) => UsualTimes;
 
 export interface HeadlineInput {
   /** What overviewAt gave: with `lastSeen`, for that time. */
@@ -25,7 +29,7 @@ export interface HeadlineInput {
   /** Only while the harness does not answer: when it last did. The headline then speaks of that time. */
   lastSeen?: number | null;
   /** Without the times of a station no story there is late. */
-  usual?: UsualTimes;
+  usual?: UsualTimes | UsualOf;
   /** `scheduling.open_stories` of harness_cluster_status; left out when the harness does not report it. */
   places?: { used: number; limit: number } | null;
   /** The runs that are being split into stories: they have no story yet. */
@@ -81,10 +85,16 @@ export function isOldQuestion(story: OverviewStory, now: number): boolean {
   return story.ask === 'answer' && now - (askedAt(story) ?? now) >= OLD_QUESTION_MS;
 }
 
-/** At work at its station for longer than 9 in 10 stories. */
-export function isLate(story: OverviewStory, now: number, usual: UsualTimes = {}): boolean {
-  const most = story.station ? usual[story.station]?.nineInTen : undefined;
-  return story.kind === 'work' && story.since !== null && most !== undefined && now - story.since > most;
+/** The usual time of the story at its station, if there is one. */
+export function usualAt(story: OverviewStory, usual: UsualTimes | UsualOf = {}): UsualTime | undefined {
+  const times = typeof usual === 'function' ? usual(story) : usual;
+  return story.station ? times[story.station] : undefined;
+}
+
+/** At work at its station for much longer than usual. */
+export function isLate(story: OverviewStory, now: number, usual?: UsualTimes | UsualOf): boolean {
+  const time = usualAt(story, usual);
+  return story.kind === 'work' && story.since !== null && time !== undefined && now - story.since > (time.lateAfter ?? time.nineInTen);
 }
 
 export function count(n: number, one: string, many = `${one}s`): string {
@@ -93,7 +103,7 @@ export function count(n: number, one: string, many = `${one}s`): string {
 
 /** The sentence of the headline: its weighty start and what goes on after it. */
 function sentence(input: HeadlineInput, old: OverviewStory[], ended: OverviewStory[]): Omit<Headline, 'second'> {
-  const { stories, now, lastSeen = null, usual = {}, splitting = 0 } = input;
+  const { stories, now, lastSeen = null, usual, splitting = 0 } = input;
   const at = lastSeen ?? now;
   // Of a harness that does not answer only the past is known.
   const say = (present: string, past: string) => (lastSeen === null ? present : past);
@@ -120,7 +130,7 @@ function sentence(input: HeadlineInput, old: OverviewStory[], ended: OverviewSto
   let then: string[];
   if (going === 1 && !who && work.length) {
     const [{ story_id, station, since }] = work;
-    const middle = station && usual[station]?.usual;
+    const middle = usualAt(work[0], usual)?.usual;
     const where = station ? ` ${say('is in', 'in')} ${STATION_NAMES[station]}` : '';
     main = `1 story ${say('at work', 'was at work')}: ${story_id}${where}${lasting(since)}`;
     if (middle) clause = `, usual ${durationText(middle)}`;
