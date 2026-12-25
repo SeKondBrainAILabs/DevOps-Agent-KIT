@@ -17,6 +17,7 @@
   --ov-blue-fill: rgba(26, 138, 246, 0.09);
   --ov-green-text: #04724d;
   --ov-green-fill: rgba(16, 185, 129, 0.1);
+  --ov-amber-text: #92500a;
   --ov-amber-fill: rgba(245, 158, 11, 0.14);
   --ov-red-text: #b42318;
   --ov-red-fill: rgba(239, 68, 68, 0.09);
@@ -40,6 +41,7 @@
   --ov-blue-fill: rgba(26, 138, 246, 0.17);
   --ov-green-text: #4ade9f;
   --ov-green-fill: rgba(16, 185, 129, 0.15);
+  --ov-amber-text: #fbbf4d;
   --ov-amber-fill: rgba(245, 158, 11, 0.18);
   --ov-red-text: #ff8f87;
   --ov-red-fill: rgba(239, 68, 68, 0.16);
@@ -162,6 +164,13 @@
 }
 .ov-second .bad {
   color: var(--ov-red-text);
+}
+.ov-second .late,
+.ov-usual.late em {
+  color: var(--ov-amber-text);
+}
+.ov-second .late {
+  font-weight: 600;
 }
 .ov-banner {
   display: flex;
@@ -403,6 +412,44 @@
 }
 .big .ov-card span {
   line-height: 16px;
+}
+/* The bar: a track with the time so far and a mark at the usual time. A card without room for a text has it at its lower edge. */
+.ov-card .ov-usual {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ov-usual em {
+  font-style: normal;
+}
+.ov-usual > i {
+  position: relative;
+  flex: 1;
+  height: 4px;
+  border-radius: 4px;
+  background: var(--ov-rule);
+}
+.ov-usual > i:only-child {
+  position: absolute;
+  right: 4px;
+  bottom: 2px;
+  left: 4px;
+}
+.ov-usual i i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 4px;
+  background: var(--c-blue);
+}
+.ov-usual.late i i {
+  background: var(--c-warning);
+}
+.ov-usual u {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 1.5px;
+  background: var(--ov-text);
 }
 .ov-card.waiting,
 .ov-card.paused {
