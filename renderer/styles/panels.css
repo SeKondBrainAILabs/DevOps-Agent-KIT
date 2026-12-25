@@ -1,0 +1,312 @@
+/**
+ * The panels around the graph of the Coding tab (KC-S2.1.20): the list under it, and the column beside it with what
+ * needs the user and what has just finished. The tones are those of overview.css, the box is that of terminal.css.
+ */
+
+/* The graph with its box, and the column. What has no room scrolls here, so the headline stays in view. */
+.ov-main {
+  display: flex;
+  flex: 1 1 0;
+  gap: 12px;
+  min-height: 0;
+  margin: 0 -14px -12px;
+  padding: 0 14px 12px;
+  overflow: auto;
+}
+.ov-main > .ov-stage {
+  min-width: 0;
+  min-height: 359px;
+}
+.ov-side {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 12px;
+  width: 300px;
+  min-height: 0;
+  overflow: auto;
+}
+@container (min-width: 1373px) {
+  .ov-side {
+    width: 372px;
+  }
+}
+/* Too narrow for a column: it goes under the list. */
+@container (max-width: 980px) {
+  .ov-main {
+    flex-direction: column;
+  }
+  .ov-main > .ov-stage {
+    flex: none;
+    height: 100%;
+  }
+  .ov-side {
+    width: auto;
+    overflow: visible;
+  }
+}
+
+/* The tabs of the box */
+
+.ov-tabs [role='tablist'] {
+  display: flex;
+  flex: none;
+  align-self: stretch;
+  gap: 14px;
+}
+.ov-tabs [role='tab'] {
+  padding: 10px 0 8px;
+  border-bottom: 2px solid transparent;
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 20px;
+  color: var(--ov-soft);
+}
+.ov-tabs [role='tab'][aria-selected='true'] {
+  border-color: var(--ov-text);
+  font-weight: 620;
+  color: var(--ov-text);
+}
+.ov-tabs [role='tab']:focus-visible {
+  outline-offset: -2px;
+}
+.ov-small {
+  font-size: 12px;
+  color: var(--ov-soft);
+}
+
+/* The list. Its height comes from the number of its rows and paths alone, so no answer moves the graph while both stay the same. */
+
+.ov-list {
+  container-type: inline-size;
+  flex: 0 1 calc(43px + var(--rows) * 31px + var(--paths) * 70px);
+  min-height: 88px;
+  max-height: 45%;
+}
+.ov-rows {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-gutter: stable;
+}
+.ov-rows > li + li {
+  border-top: 1px solid var(--ov-rule);
+}
+.ov-rows button {
+  display: grid;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 30px;
+  padding: 4px 8px 4px 14px;
+  font-size: 12px;
+  text-align: left;
+}
+.ov-rows button:hover {
+  background: var(--ov-dot);
+}
+.ov-rows [aria-disabled] {
+  cursor: default;
+}
+.ov-rows button:focus-visible {
+  outline-offset: -2px;
+}
+.ov-rows button > * {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ov-soft);
+}
+.ov-rows b {
+  font-family: var(--f-mono);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  color: var(--ov-text);
+}
+.ov-rows button small {
+  font-size: 11px;
+}
+.ov-list li button {
+  grid-template-columns: 82px minmax(40px, 1fr) 240px 128px 78px;
+}
+.ov-about {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.ov-about > span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ov-list .ov-where {
+  color: var(--ov-text);
+}
+.ov-where small {
+  font-weight: 400;
+  color: var(--ov-soft);
+}
+.ov-where .late {
+  font-weight: 600;
+  color: var(--ov-amber-text);
+}
+.needs_you .ov-where {
+  font-weight: 600;
+  color: var(--ov-amber-text);
+}
+.ov-spent {
+  text-align: right;
+}
+.ov-note {
+  padding: 12px 14px;
+  font-size: 12px;
+  color: var(--ov-soft);
+}
+/* After a story it is as high as a row. */
+.ov-rows > li + .ov-note {
+  padding: 6px 14px;
+  line-height: 18px;
+}
+@container (max-width: 860px) {
+  .ov-list li button {
+    grid-template-columns: 82px minmax(40px, 1fr) 240px 128px;
+  }
+  .ov-spent {
+    display: none;
+  }
+}
+@container (max-width: 720px) {
+  .ov-list li button {
+    grid-template-columns: 82px minmax(40px, 1fr) 240px;
+  }
+  .ov-model,
+  .ov-list .ov-pips {
+    display: none;
+  }
+}
+
+/* The path: hexagons in the row, or the words of the terminal under it */
+
+.ov-pips {
+  flex: none;
+}
+.ov-pips polygon {
+  fill: none;
+  stroke: var(--ov-idle);
+}
+.ov-pips .tick,
+.ov-pips .policy {
+  fill: var(--c-success);
+  stroke: var(--c-success);
+}
+.ov-pips .now,
+.ov-pips .you,
+.ov-pips .still {
+  fill: var(--c-blue);
+  stroke: var(--c-blue);
+  stroke-width: 3;
+}
+.ov-pips .you {
+  fill: var(--c-warning);
+  stroke: var(--c-warning);
+}
+.ov-pips .still,
+.ov-pips .back,
+.ov-pips .dash,
+.ov-pips .open {
+  fill: var(--ov-idle);
+  stroke: var(--ov-idle);
+}
+.ov-pips .cross {
+  fill: var(--c-danger);
+  stroke: var(--c-danger);
+}
+.words .ov-pips {
+  display: none;
+}
+.ov-rows .ov-path {
+  padding: 2px 8px 10px 14px;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+/* In a low window the graph needs the room of two paths in words. */
+@media (max-height: 759px) {
+  .ov-list.two {
+    flex-basis: calc(43px + var(--rows) * 31px);
+  }
+  .two .ov-pips {
+    display: block;
+  }
+  .two .ov-path {
+    display: none;
+  }
+}
+
+/* What needs the user */
+
+.ov-asks {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 12px;
+}
+.ov-ask {
+  padding: 11px 14px;
+  border: 2px solid var(--c-warning);
+  border-radius: var(--r-lg);
+  background: var(--ov-amber-fill);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.ov-ask h2 {
+  margin-bottom: 3px;
+  font-size: 14px;
+  font-weight: 650;
+}
+.ov-ask blockquote {
+  margin: 6px 0;
+  padding-left: 9px;
+  border-left: 2px solid var(--c-warning);
+}
+.ov-ask button {
+  margin-top: 8px;
+}
+.ov-ask [aria-disabled] {
+  border-color: var(--ov-idle);
+  background: transparent;
+  color: var(--ov-soft);
+  cursor: default;
+}
+.offline .ov-ask {
+  filter: saturate(0.3);
+}
+
+/* What has just finished: it has the rest of the column. */
+
+.ov-side .ov-finished {
+  flex: 1 0 160px;
+}
+@container (max-width: 980px) {
+  .ov-side .ov-finished {
+    flex-basis: 240px;
+  }
+}
+.ov-finished h2 {
+  border-color: transparent;
+}
+.ov-finished button {
+  grid-template-columns: 12px 82px minmax(0, 1fr) auto;
+}
+.ov-finished button > i {
+  font-style: normal;
+}
+.ov-finished .done i {
+  color: var(--ov-green-text);
+}
+.ov-finished .failed i,
+.ov-finished .failed button > span {
+  color: var(--ov-red-text);
+}
