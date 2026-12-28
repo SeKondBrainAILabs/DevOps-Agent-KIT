@@ -67,7 +67,8 @@ const NO_LINE = new Set(
     'plan_regression_guards_normalized plan_seeded plan_verifies_normalized probe_criteria qa_visual_advisory ' +
     'question_sorted questions_settled regression_guards_added repairs_reset review_changes_without_blocking ' +
     'review_details_unchecked review_finding_echo review_finding_refuted review_fix_granted review_not_an_outage ' +
-    'review_resumed revise_ready revise_resumed run_finished run_reopened run_schedule scope_settled session_attached ' +
+    'review_resumed revise_ready revise_resumed role_session_ended role_session_started run_finished ' +
+    'run_reopened run_schedule scope_settled session_attached ' +
     'session_close_failed session_closed session_held session_started stale_sessions_closed static_analysis ' +
     'story_supersedes stuck_rung_skipped stuck_test_dispute suite_base_check_started test_writer_skip_failed ' +
     'test_writer_sources_restored test_writer_unresolved_imports tests_autofixed tests_kept_without_sources ' +
@@ -418,13 +419,25 @@ function staysBlocked(event: Event, events: Event[], now: number): boolean {
   return !GOES_ON.includes(next.name === 'triage' ? String(next.p.action) : next.name);
 }
 
+/** Stands in a text where a field of the event is missing or of a wrong type. */
+const ODD = /\b(?:undefined|NaN|null)\b|\[object \w+\]/;
+/** The texts of a payload, also those in its lists. */
+const textsIn = (value: unknown): string => (typeof value === 'string' ? value : value && typeof value === 'object' ? Object.values(value).map(textsIn).join(' ') : '');
+/** Is there such a word in the text, and none in the texts of the event itself? */
+const isOdd = (text: unknown, p: Payload) => (String(text ?? '').match(new RegExp(ODD, 'g')) ?? []).some((word) => !textsIn(p).includes(word));
+
+function wordsOf(name: string): string {
+  const words = name.replace(/^kit\./, '').replace(/[._-]+/g, ' ').trim();
+  return words && !ODD.test(words) ? words : 'an event without a name';
+}
+
 function say(event: Event, t: Track, events: Event[], now: number): Said {
   const { name, p } = event;
   if (name === 'kit.phase.start') return phaseStarts(p, t);
   if (name === 'kit.phase.end') return phaseEnds(p, t, () => staysBlocked(event, events, now));
   if (name === 'suite_base_check_started') t.onBase = true;
   if (Object.hasOwn(SENTENCES, name)) return SENTENCES[name](p, t);
-  return NO_LINE.has(name) || name.startsWith('tsc_') ? null : [name.replace(/^kit\./, '').replace(/[._-]+/g, ' ').trim() || 'an event without a name', 'info'];
+  return NO_LINE.has(name) || name.startsWith('tsc_') ? null : [wordsOf(name), 'info'];
 }
 
 const oneLine = (text: unknown) => cleanText(typeof text === 'string' ? text : text == null ? '' : String(text)).replace(/\s+/g, ' ').trim();
@@ -460,16 +473,17 @@ export function logLines({ run, frames }: { run: HarnessRun; frames: HarnessFram
     let who = story ?? several(run.stories.map((s) => s.story_id));
     let said: Said;
     if (name === 'terminal') {
-      const open = [...tracks].flatMap(([id, t]) => (id && t.blocked ? [id] : []));
+      const open = [...tracks].flatMap(([id, t]) => (id && typeof id === 'string' && t.blocked ? [id] : []));
       if (p.status === 'cancelled') said = ['the run was cancelled', 'warn'];
       else said = open.length ? [`the run ends, the question${open.length > 1 ? 's stay' : ' stays'} open`, 'move'] : null;
       if (open.length && p.status !== 'cancelled') who = several(open);
     } else {
       said = say(event, track(story), events, now);
-      if (name === 'run_recovered' && said) who = several(list(p.resuming).map(String));
+      if (name === 'run_recovered' && said) who = several(list(p.resuming).filter((id) => typeof id === 'string'));
     }
     if (!said) return [];
-    const [text, tone, detail] = said;
-    return [{ event_id: frame.event_id, run_id: run.run_id, story_id: story, who: oneLine(who), at, text: oneLine(text), tone, detail: oneLine(detail) }];
+    // An event in a shape that no one knows gets the words of its name, like one that no one knows.
+    const [text, tone, detail] = isOdd(said[0], p) ? [wordsOf(name), 'info' as const] : said;
+    return [{ event_id: frame.event_id, run_id: run.run_id, story_id: story, who: oneLine(who), at, text: oneLine(text), tone, detail: isOdd(detail, p) ? '' : oneLine(detail) }];
   });
 }

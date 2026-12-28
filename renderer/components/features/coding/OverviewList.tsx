@@ -32,7 +32,7 @@ export function inList(stories: OverviewStory[], at: number): OverviewStory[] {
     .sort(byUrgency(at));
 }
 
-const clock = (time: number) => new Date(time).toTimeString().slice(0, 5);
+export const clock = (time: number) => new Date(time).toTimeString().slice(0, 5);
 /** A time as it stands in a tooltip and is read aloud: it does not count. */
 export const moment = (time: number) => `${dayText(time)}, ${clock(time)}`;
 

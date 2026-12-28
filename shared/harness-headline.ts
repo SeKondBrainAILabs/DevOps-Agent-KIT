@@ -17,6 +17,8 @@ export interface UsualTime {
   nineInTen: number;
   /** From here on a story is late; without it after `nineInTen`. */
   lateAfter?: number;
+  /** The same for the longest time that a story is there without a new line in the log. */
+  silence?: UsualTime;
 }
 export type UsualTimes = Partial<Record<Station, UsualTime>>;
 /** The usual times that hold for a story, such as those of its repository. */

@@ -18,7 +18,7 @@ import { hasRoomForBoth } from './flowLayout';
 import { Lasted, PathStrip } from './PathStrip';
 
 /** Nearer to the end than this is at the end. */
-const AT_END = 24;
+export const AT_END = 24;
 /** The most lines on the page, how many come when the user gets near to one end of them, and what is near. */
 const MOST = 2000;
 const MORE = 500;
