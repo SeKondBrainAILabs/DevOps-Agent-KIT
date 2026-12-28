@@ -299,7 +299,7 @@ export function FlowGraph({ stories, engines, usual, lastSeen, selects, focus, o
               const twice = stories.some((other) => other !== story && other.story_id === story.story_id);
               const words = [story.story_id, now, note === story.title || note === `at ${station.name}` ? '' : note, pace, twice && ran];
               const facts = [
-                `${story.story_id}: ${story.title}`,
+                [story.story_id, story.title].filter(Boolean).join(': '),
                 now,
                 pace,
                 offline ? '' : story.reason,
