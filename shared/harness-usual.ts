@@ -4,7 +4,8 @@
  * repository borrows the times of others.
  */
 
-import type { UsualTimes } from './harness-headline';
+import type { UsualTime, UsualTimes } from './harness-headline';
+import { logLines } from './harness-log';
 import { overviewAt, type Station } from './harness-overview';
 import type { HarnessFrame, HarnessRunSummary } from './harness-types';
 
@@ -12,6 +13,8 @@ import type { HarnessFrame, HarnessRunSummary } from './harness-types';
 export interface Stay {
   station: Station;
   ms: number;
+  /** The longest time in it without a new line in the log. */
+  quiet?: number;
 }
 
 const MINUTE = 60_000;
@@ -58,26 +61,41 @@ export function staysIn(frames: HarnessFrame[]): Stay[] {
     const end = events.slice(i).find((e) => e.type === 'kit.run.run_resumed' || e.type === 'kit.run.run_recovered');
     return [[at, end?.at ?? Infinity]];
   });
+  const lines = logLines({ run, frames }, Infinity);
+  const quietIn = (story: string, from: number, to: number) => {
+    let [quiet, last] = [0, from];
+    for (const at of [...lines.filter((line) => (line.story_id ?? story) === story && line.at < to).map((line) => line.at), to]) {
+      quiet = Math.max(quiet, at - last);
+      last = Math.max(last, at);
+    }
+    return quiet;
+  };
   return overviewAt({ runs: [{ run, frames, readAt: -1 }] }, Infinity).flatMap(({ story_id, visits }) =>
     visits.flatMap(({ station, from, to, mark }) => {
       if (!station || station === 'gate' || to === null || (mark !== 'tick' && mark !== 'back')) return [];
       const held = events.some(({ type, at, story }) => HELD.includes(type) && (story ?? story_id) === story_id && at >= from && at <= to);
-      return held || pauses.some(([start, end]) => start <= to && end >= from) ? [] : [{ station, ms: to - from }];
+      return held || pauses.some(([start, end]) => start <= to && end >= from) ? [] : [{ station, ms: to - from, quiet: quietIn(story_id, from, to) }];
     }));
+}
+
+function timesOf(all: number[]): UsualTime | undefined {
+  if (all.length < LEAST) return undefined;
+  const sorted = [...all].sort((a, b) => a - b);
+  const upTo = (share: number) => sorted[Math.ceil(sorted.length * share) - 1];
+  return { usual: upTo(0.5), nineInTen: upTo(0.9), lateAfter: Math.max(2 * upTo(0.9), 2 * MINUTE) };
 }
 
 /**
  * The usual times at the stations with enough stays. Late is a story that has stayed twice as long as 9 in
  * 10 did, and never before two minutes. Late from the 9 in 10 time on would have been said of more than
- * half of the stories that went well, as each of them makes about eight stays.
+ * half of the stories that went well, as each of them makes about eight stays. It is the same with a silence.
  */
 export function usualTimes(stays: Stay[]): UsualTimes {
   const times: UsualTimes = {};
   for (const station of new Set(stays.map((stay) => stay.station))) {
-    const sorted = stays.filter((stay) => stay.station === station).map(({ ms }) => ms).sort((a, b) => a - b);
-    if (sorted.length < LEAST) continue;
-    const upTo = (share: number) => sorted[Math.ceil(sorted.length * share) - 1];
-    times[station] = { usual: upTo(0.5), nineInTen: upTo(0.9), lateAfter: Math.max(2 * upTo(0.9), 2 * MINUTE) };
+    const here = stays.filter((stay) => stay.station === station);
+    const time = timesOf(here.map(({ ms }) => ms));
+    if (time) times[station] = { ...time, silence: timesOf(here.flatMap(({ quiet }) => quiet ?? [])) };
   }
   return times;
 }

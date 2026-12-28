@@ -2,7 +2,7 @@
  * OverviewView (KC-S2.1.13): the first view of the Coding tab. One sentence says what KIT Harness does
  * now, and the graph under it shows where every story is. Everything is drawn from one useHarnessLive.
  * Under the graph is a box with the list of the stories (KC-S2.1.20) and the terminal (KC-S2.1.15), beside it what
- * needs the user and what has just finished.
+ * needs the user, what has just finished and the live log (KC-S2.1.21).
  */
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -19,6 +19,7 @@ import { HarnessOffline } from './HarnessOffline';
 import { JustFinished } from './JustFinished';
 import { NeedsYou } from './NeedsYou';
 import { BoxTabs, inList, OverviewList } from './OverviewList';
+import { OverviewLog } from './OverviewLog';
 import { StoryRunView } from './StoryRunView';
 import { TerminalPane } from './TerminalPane';
 
@@ -212,6 +213,7 @@ export function OverviewView({ slot, presses }: { slot: HTMLElement | null; pres
           <div className="ov-side">
             <NeedsYou stories={loading ? [] : listed} lastSeen={away} onOpen={openView} />
             <JustFinished stories={loading ? [] : stories} lastSeen={away} loading={loading} selects={terminal} onOpen={open} />
+            <OverviewLog runs={loading ? [] : runs} at={at} stories={loading ? [] : stories} usual={usual} lastSeen={away} loading={loading} />
           </div>
         </div>
       </div>
