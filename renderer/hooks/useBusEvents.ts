@@ -41,7 +41,7 @@ export function useBusEvents({ status, list, runs }: HarnessLive, at: number): {
   const lacks = ({ run_id: id, last_event_at: last }: HarnessRunSummary) => !(here.has(id) && reach(here.get(id)!, last));
   const missing = named.filter((run) => !followed.has(run.run_id) && lacks(run));
   // One that is still going gets new events all the time and is followed, so it is not asked for again for each of them.
-  const keys = missing.map(({ run_id, status, last_event_at: last }) => (isUnfinishedRun(status) || typeof last !== 'string' ? run_id : `${run_id} ${last}`));
+  const keys = missing.map(({ run_id, status, last_event_at: last }) => (isUnfinishedRun(status) ? `${run_id} going` : typeof last === 'string' ? `${run_id} ${last}` : run_id));
   const read = useRunEvents(keys, status === 'ready', readable);
   const events = useMemo(() => {
     for (const [key, frames] of read) {

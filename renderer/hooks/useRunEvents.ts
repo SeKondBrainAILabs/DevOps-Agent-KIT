@@ -38,9 +38,9 @@ function keep(id: string, frames: HarnessFrame[]): void {
   }
 }
 
-function call(id: string): Promise<HarnessFrame[] | undefined> {
-  const mine = window.api.harness.events(id).then(({ data }) => data?.frames).finally(() => calling.delete(id));
-  calling.set(id, mine);
+function call(id: string, as: string): Promise<HarnessFrame[] | undefined> {
+  const mine = window.api.harness.events(id).then(({ data }) => data?.frames).finally(() => calling.delete(as));
+  calling.set(as, mine);
   return mine;
 }
 
@@ -60,15 +60,18 @@ export function reach(frames: HarnessFrame[], until: unknown): boolean {
 
 /**
  * What `take` makes of the events of each run, null for a run that cannot be read. After the id and a space can stand
- * the time of the run's last event: then the events are read again when those that are kept end before it.
+ * the time of the run's last event: then the events are read again when those that are kept end before it. Or there stands
+ * `going`: more events of this run will come, so these are not kept, as the usual times need all events of a run.
  */
 export function useRunEvents<T>(ids: string[], ready: boolean, take: (frames: HarnessFrame[]) => T): ReadonlyMap<string, T | null> {
   return useReads(ids, ready, async (key, may) => {
     const [id, until] = key.split(' ');
     const frames = await inTurn(may, async () => {
-      const before = kept.get(id);
-      const mine = before && reach(before, until) ? before : await (calling.get(id) ?? call(id));
-      if (mine) keep(id, mine);
+      const going = until === 'going';
+      const before = going ? undefined : kept.get(id);
+      const as = going ? key : id;
+      const mine = before && reach(before, until) ? before : await (calling.get(as) ?? call(id, as));
+      if (mine && !going) keep(id, mine);
       return mine;
     });
     return frames && take(frames);
