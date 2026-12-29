@@ -37,7 +37,7 @@ interface TerminalPaneProps {
   places: HeadlineInput['places'];
   /** The key of the story on screen. The pane sets it at the start and when that entry is gone, else the user does. */
   chosen: string | null;
-  onChoose: (key: string) => void;
+  onChoose: (key: string, byUser?: boolean) => void;
   /** The graph has room beside the terminal; the pane measures it. */
   room: boolean;
   onRoom: (room: boolean) => void;
@@ -116,7 +116,7 @@ function Pane({ stories, shown, runs, at, lastSeen, loading, places, chosen, onC
             {buttons.map((one) => {
               const twice = buttons.some((other) => other !== one && other.story_id === one.story_id) && one.startedAt;
               return (
-                <button key={one.key} type="button" aria-pressed={one.key === story!.key} title={one.title} onClick={() => onChoose(one.key)}>
+                <button key={one.key} type="button" aria-pressed={one.key === story!.key} title={one.title} onClick={() => onChoose(one.key, true)}>
                   <b>{one.story_id}</b> {twice ? `from ${clock(twice).slice(0, 5)} ` : ''}{whereabouts(one, lastSeen !== null)}
                 </button>
               );

@@ -2,15 +2,16 @@
  * OverviewView (KC-S2.1.13): the first view of the Coding tab. One sentence says what KIT Harness does
  * now, and the graph under it shows where every story is. Everything is drawn from one useHarnessLive.
  * Under the graph is a box with the list of the stories (KC-S2.1.20) and the terminal (KC-S2.1.15), beside it what
- * needs the user, what has just finished and the live log (KC-S2.1.21). Over that column opens the FeatureBus drawer
- * (KC-S2.1.22) or the Kemory drawer (KC-S2.1.24), one at a time.
+ * needs the user, what has just finished and the live log (KC-S2.1.21). A click on a story puts its details in the place of what
+ * has just finished and narrows the log to it (KC-S2.1.25). Over that column opens the FeatureBus drawer (KC-S2.1.22) or the
+ * Kemory drawer (KC-S2.1.24), one at a time.
  */
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { cleanText } from '../../../../shared/harness-clean';
+import { cleanText, cleanWord } from '../../../../shared/harness-clean';
 import { durationText, headlineAt, type HeadlineInput, type UsualOf } from '../../../../shared/harness-headline';
-import { overviewAt, STATION_NAMES, type OverviewInput, type OverviewStory } from '../../../../shared/harness-overview';
+import { overviewAt, STATION_NAMES, type OverviewInput, type OverviewRun, type OverviewStory } from '../../../../shared/harness-overview';
 import { useHarnessLive, type HarnessLive } from '../../../hooks/useHarnessLive';
 import { useOpenQuestions } from '../../../hooks/useOpenQuestions';
 import { useUsualTimes } from '../../../hooks/useUsualTimes';
@@ -21,6 +22,7 @@ import { HarnessOffline } from './HarnessOffline';
 import { JustFinished } from './JustFinished';
 import { KemoryDrawer } from './KemoryDrawer';
 import { NeedsYou } from './NeedsYou';
+import { OverviewDetail } from './OverviewDetail';
 import { BoxTabs, inList, OverviewList } from './OverviewList';
 import { OverviewLog } from './OverviewLog';
 import { StoryRunView } from './StoryRunView';
@@ -31,8 +33,6 @@ const DAY = 24 * 60 * 60_000;
 const AGAIN_MS = 5_000;
 
 const text = (value: unknown) => (typeof value === 'string' ? cleanText(value) : '');
-/** overviewAt makes a text of any reason and any state: what was none before is left out. */
-const word = (value: unknown) => text(value).replace(/\[object \w+\]|^(undefined|null)$/g, '').replace(/^[\s,]+|[\s,]+$/g, '');
 
 /** A story as every panel can draw it, with clean texts. The harness can send anything: what is no text is left out, and so is a story without an id. */
 function readable(story: OverviewStory): OverviewStory[] {
@@ -43,8 +43,8 @@ function readable(story: OverviewStory): OverviewStory[] {
     ...story,
     // Most titles begin with the id, which stands beside them everywhere.
     title: `${title} `.startsWith(`${id} `) ? title.slice(id.length + 1) : title,
-    reason: word(story.reason),
-    rawState: word(story.rawState) || null,
+    reason: cleanWord(story.reason),
+    rawState: cleanWord(story.rawState) || null,
     questions: Array.isArray(story.questions) ? story.questions.map(text).filter(Boolean) : [],
   }];
 }
@@ -81,13 +81,16 @@ export function OverviewView({ slot, presses }: { slot: HTMLElement | null; pres
   const setView = useUIStore((s) => s.setCodingView);
   const setShowSettingsModal = useUIStore((s) => s.setShowSettingsModal);
   const [story, setStory] = useState<OverviewStory | null>(null);
-  const opened = useRef<string | null>(null);
+  /** The key of the story whose details are open, that story as it was last seen, and the card or the row that was clicked for it. */
+  const [picked, setPicked] = useState<string | null>(null);
+  const kept = useRef<{ story: OverviewStory; at: number; runs: OverviewRun[] } | null>(null);
+  const origin = useRef<string | null>(null);
   /** behind: the list is in front of the terminal, which was opened before and keeps its story and its place. */
   const [box, setBox] = useState<'list' | 'behind' | 'terminal'>('list');
   const terminal = box === 'terminal';
   const moved = useRef(false);
   const main = useRef<HTMLDivElement>(null);
-  /** The row or the button beside the graph that was clicked last: with Back the focus goes to it again. */
+  /** The card, the row or the button that was clicked last. After Back and Close the focus goes to it again. */
   const clicked = useRef<string | null>(null);
   const [larger, setLarger] = useState(false);
   /** Is there room for the graph and the terminal? */
@@ -108,18 +111,17 @@ export function OverviewView({ slot, presses }: { slot: HTMLElement | null; pres
   if (live.cluster) places.current = live.cluster.scheduling?.open_stories;
   useEffect(() => {
     // A click on the switch closes the story view, and the focus stays on the switch.
-    opened.current = null;
     clicked.current = null;
     setStory(null);
   }, [presses]);
   useEffect(() => {
-    if (story || !clicked.current) return;
-    const rows = [...(main.current?.querySelectorAll<HTMLElement>('[data-row]') ?? [])];
+    if (story || beside || !clicked.current) return;
+    const rows = [...(main.current?.querySelectorAll<HTMLElement>('[data-row]') ?? [])].reverse();
     const key = clicked.current.slice(clicked.current.indexOf(' '));
-    // Its story can stand in another panel by now, or in none.
+    // Its story can stand in another panel by now, or in none. A row comes before the card in the graph.
     (rows.find((row) => row.dataset.row === clicked.current) ?? rows.find((row) => row.dataset.row!.endsWith(key)) ?? main.current)?.focus();
     clicked.current = null;
-  }, [story]);
+  }, [story, picked, beside]);
 
   const tick = useTick(AGAIN_MS, offline);
   const { asked, unsure } = useOpenQuestions(live, tick);
@@ -130,6 +132,12 @@ export function OverviewView({ slot, presses }: { slot: HTMLElement | null; pres
     return [all, onGraph(all, at), at] as const;
   }, [known, engines, lastSeen, tick]);
   const usual = useUsualTimes(live, stories);
+  const found = stories.find(({ key }) => key === picked);
+  if (found) {
+    const run = known.find((one) => one.run.run_id === found.run_id)!;
+    kept.current = { story: found, at, runs: kept.current?.runs[0] === run ? kept.current.runs : [run] };
+  }
+  const detail = kept.current?.story.key === picked ? kept.current : null;
   const splitting = list.filter((run) => run.status === 'decomposing').length;
 
   const board = () => setView('board');
@@ -139,19 +147,34 @@ export function OverviewView({ slot, presses }: { slot: HTMLElement | null; pres
     setLarger(false);
   };
   const closeDrawer = () => {
+    clicked.current = null;
     setBeside(null);
     (beside === 'bus' ? busButton : kemoryButton).current?.focus();
   };
   const openView = (next: OverviewStory) => {
     // A held run is approved as a whole, and that stands on the board.
     if (next.ask === 'run') return board();
-    opened.current = clicked.current ? null : next.key;
     if (box === 'behind') setBox('list');
     setBeside(null);
     setStory(next);
   };
-  /** The open terminal shows the story of the card or the row that is clicked. */
-  const open = (next: OverviewStory) => (terminal ? setFollowed(next.key) : openView(next));
+  const closeDetail = () => {
+    clicked.current = origin.current;
+    setPicked(null);
+  };
+  /** A click on a card or a row: the details of its story, also in the place of a drawer. The terminal shows this story too. */
+  const pick = ({ key }: OverviewStory) => {
+    setBeside(null);
+    if (picked === key && !beside) return setPicked(null);
+    origin.current = clicked.current;
+    clicked.current = `detail ${key}`;
+    setPicked(key);
+    setFollowed(key);
+  };
+  const follow = () => {
+    setFollowed(picked);
+    if (!terminal) toggle();
+  };
 
   const loading = status === 'loading';
   const away = offline ? lastSeen : null;
@@ -166,9 +189,10 @@ export function OverviewView({ slot, presses }: { slot: HTMLElement | null; pres
       <div
         className={`ov ov-page${offline ? ' offline' : ''}${beside ? ' beside' : ''}`}
         onKeyDown={(event) => {
-          if (!beside || event.key !== 'Escape') return;
+          if (!(beside || detail) || event.key !== 'Escape') return;
           event.stopPropagation();
-          closeDrawer();
+          if (beside) closeDrawer();
+          else closeDetail();
         }}
         data-testid="coding-overview"
       >
@@ -187,7 +211,7 @@ export function OverviewView({ slot, presses }: { slot: HTMLElement | null; pres
           ref={main}
           className="ov-main"
           tabIndex={-1}
-          onClickCapture={({ target }) => { clicked.current = (target as Element).closest<HTMLElement>('[data-row]')?.dataset.row ?? null; }}
+          onClickCapture={({ target }) => { clicked.current = (target as Element).closest<HTMLElement>('button[data-row]')?.dataset.row ?? null; }}
         >
           <div className="ov-stage">
             {!(terminal && (larger || !room)) && (
@@ -196,9 +220,8 @@ export function OverviewView({ slot, presses }: { slot: HTMLElement | null; pres
                 engines={engines}
                 usual={usual}
                 lastSeen={away}
-                selects={terminal}
-                focus={opened}
-                onOpen={open}
+                picked={detail && detail.story}
+                onOpen={pick}
                 onBoard={board}
               />
             )}
@@ -212,7 +235,13 @@ export function OverviewView({ slot, presses }: { slot: HTMLElement | null; pres
                 loading={loading}
                 places={places.current}
                 chosen={followed}
-                onChoose={setFollowed}
+                onChoose={(key, byUser) => {
+                  setFollowed(key);
+                  // The details never show another story than the one that the user has just chosen here.
+                  if (!byUser || !picked) return;
+                  origin.current = `card ${key}`;
+                  setPicked(key);
+                }}
                 room={room}
                 onRoom={setRoom}
                 larger={larger}
@@ -230,14 +259,36 @@ export function OverviewView({ slot, presses }: { slot: HTMLElement | null; pres
                 lastSeen={away}
                 loading={loading}
                 tabs={tabs}
-                onOpen={openView}
+                picked={picked}
+                onOpen={pick}
               />
             )}
           </div>
           <div className="ov-side">
             <NeedsYou stories={loading ? [] : listed} lastSeen={away} onOpen={openView} />
-            <JustFinished stories={loading ? [] : stories} lastSeen={away} loading={loading} selects={terminal} onOpen={open} />
-            <OverviewLog runs={loading ? [] : runs} at={at} stories={loading ? [] : stories} usual={usual} lastSeen={away} loading={loading} />
+            {detail ? (
+              <OverviewDetail
+                key={`detail ${picked}`}
+                story={detail.story}
+                usual={usual}
+                lastSeen={found ? away : detail.at}
+                gone={!found}
+                read={detail.runs[0].frames.length > 0}
+                onOpen={openView}
+                onFollow={follow}
+                onClose={closeDetail}
+              />
+            ) : <JustFinished stories={loading ? [] : stories} lastSeen={away} loading={loading} onOpen={pick} />}
+            <OverviewLog
+              key={`log ${detail && picked}`}
+              runs={detail ? detail.runs : loading ? [] : runs}
+              at={detail ? detail.at : at}
+              stories={loading ? [] : stories}
+              only={detail && detail.story}
+              usual={usual}
+              lastSeen={away}
+              loading={loading}
+            />
           </div>
         </div>
         {beside === 'bus' && <FeatureBusDrawer ref={drawer} live={live} at={at} onClose={closeDrawer} />}

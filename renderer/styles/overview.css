@@ -232,6 +232,10 @@
   stroke-width: 1.2;
   stroke-dasharray: 2 6;
 }
+.ov-lines .way {
+  stroke: var(--c-success);
+  stroke-width: 2.2;
+}
 .ov-lines .work,
 .ov-lines .back,
 .ov-lines .change,
@@ -450,6 +454,9 @@
   bottom: -2px;
   width: 1.5px;
   background: var(--ov-text);
+}
+.ov-card[aria-pressed='true'] {
+  box-shadow: 0 0 0 2px var(--ov-text);
 }
 .ov-card.waiting,
 .ov-card.paused {

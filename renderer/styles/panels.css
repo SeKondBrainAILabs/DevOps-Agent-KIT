@@ -105,8 +105,9 @@
 .ov-rows button:hover {
   background: var(--ov-dot);
 }
-.ov-rows [aria-disabled] {
-  cursor: default;
+.ov-rows button[aria-pressed='true'] {
+  background: var(--ov-blue-fill);
+  box-shadow: inset 3px 0 0 var(--ov-text);
 }
 .ov-rows button:focus-visible {
   outline-offset: -2px;
@@ -311,7 +312,98 @@
   color: var(--ov-red-text);
 }
 
-/* The live log: it has most of the room that is left in the column. */
+/* The details of one story: they stand in the place of what has just finished, and nothing in them changes their height. */
+
+.ov-side .ov-detail {
+  flex: 4 0 240px;
+}
+@container (max-width: 980px) {
+  .ov-side .ov-detail {
+    flex: none;
+    height: 380px;
+  }
+}
+.ov-detail:focus-visible,
+.ov-told:focus-visible {
+  outline-offset: -2px;
+}
+.ov-detail h2 {
+  border-color: transparent;
+  font-family: var(--f-mono);
+}
+.ov-detail .ov-tabs .kb-btn-sm {
+  margin-left: auto;
+}
+/* It is the frame of its hidden words, which would else make the whole page as high as a long way. */
+.ov-told {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  padding: 8px 14px 10px;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  font-size: 12px;
+  line-height: 17px;
+  overflow-wrap: anywhere;
+}
+.ov-told b {
+  font-weight: 600;
+}
+.ov-told h3 {
+  margin: 10px 0 2px;
+  font-weight: 620;
+}
+.ov-told .soft,
+.ov-told small,
+.ov-told li time {
+  color: var(--ov-soft);
+}
+.ov-ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.ov-ways [aria-disabled] {
+  border-color: var(--ov-idle);
+  background: transparent;
+  color: var(--ov-soft);
+  cursor: default;
+}
+.ov-told li {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr) auto;
+  column-gap: 6px;
+  padding: 2px 0;
+}
+.ov-told li > i {
+  font-style: normal;
+  color: var(--ov-soft);
+}
+.ov-told li > small {
+  grid-column: 2 / -1;
+  font-size: 11px;
+}
+.ov-told .now,
+.ov-told .now > i {
+  font-weight: 600;
+  color: var(--ov-blue-text);
+}
+.ov-told .tick > i {
+  color: var(--ov-green-text);
+}
+.ov-told .back .word,
+.ov-told .back > i,
+.ov-told .cross .word,
+.ov-told .cross > i {
+  color: var(--ov-red-text);
+}
+.ov-told .you .word,
+.ov-told .you > i {
+  color: var(--ov-amber-text);
+}
+
+/* The live log: it has most of the room that is left in the column, and shares it with open details. */
 
 .ov-side .ov-log {
   flex: 3 0 230px;

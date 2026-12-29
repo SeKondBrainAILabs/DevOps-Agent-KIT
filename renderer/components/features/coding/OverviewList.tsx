@@ -42,7 +42,7 @@ export function attemptOf({ key, story_id, startedAt }: OverviewStory, all: Over
 }
 
 /** Where a story is, as the words before its time and those after it. */
-function placeOf({ kind, station, since, round, ask, reason, rawState }: OverviewStory, offline: boolean, words: string): [string, string] {
+export function placeOf({ kind, station, since, round, ask, reason, rawState }: OverviewStory, offline: boolean, words: string): [string, string] {
   const at = `${station ? STATION_NAMES[station] : 'At work'}${words && `, ${words},`}`;
   if (ask) return [`${ASKS[ask]}${since === null ? '' : offline ? ', waited' : ', waits'}`, ''];
   // The reason speaks of the present.
@@ -51,7 +51,7 @@ function placeOf({ kind, station, since, round, ask, reason, rawState }: Overvie
   return [at, kind === 'paused' ? ', paused' : ''];
 }
 
-function modelOf({ kind, model }: OverviewStory, offline: boolean): string {
+export function modelOf({ kind, model }: OverviewStory, offline: boolean): string {
   if (kind !== 'work') return '';
   if (model?.state === 'expected') return typeof model.alias === 'string' ? `expected: ${cleanText(model.alias)}` : '';
   if (model?.state === 'card') return 'tests from the card';
@@ -59,7 +59,7 @@ function modelOf({ kind, model }: OverviewStory, offline: boolean): string {
 }
 
 /** The time in the station, and against the usual one. It counts up by itself, so no row is drawn again for it. */
-function Stay({ story, usual, lastSeen }: { story: OverviewStory; usual: UsualOf; lastSeen: number | null }): React.ReactElement {
+export function Stay({ story, usual, lastSeen }: { story: OverviewStory; usual: UsualOf; lastSeen: number | null }): React.ReactElement {
   useTick(1000, lastSeen !== null);
   const now = lastSeen ?? Date.now();
   const late = isLate(story, now, usual);
@@ -86,8 +86,8 @@ function Pips({ story }: { story: OverviewStory }): React.ReactElement {
   );
 }
 
-function Row({ story, from, usual, inWords, lastSeen, onOpen }: {
-  story: OverviewStory; from: string; usual: UsualOf; inWords: boolean; lastSeen: number | null; onOpen: (story: OverviewStory) => void;
+function Row({ story, from, usual, inWords, lastSeen, picked, onOpen }: {
+  story: OverviewStory; from: string; usual: UsualOf; inWords: boolean; lastSeen: number | null; picked: boolean; onOpen: (story: OverviewStory) => void;
 }): React.ReactElement {
   const { key, story_id, title, kind, round, since, back, reason, tokens } = story;
   const offline = lastSeen !== null;
@@ -109,9 +109,9 @@ function Row({ story, from, usual, inWords, lastSeen, onOpen }: {
         data-row={`list ${key}`}
         data-testid={`list-row-${story_id}`}
         aria-label={facts.join(', ')}
-        aria-disabled={offline || undefined}
+        aria-pressed={picked}
         title={facts.join('\n')}
-        onClick={() => !offline && onOpen(story)}
+        onClick={() => onOpen(story)}
       >
         <b>{story_id}</b>
         <span className="ov-about">
@@ -134,14 +134,16 @@ interface OverviewListProps {
   usual: UsualOf;
   /** The runs that have no story yet, as they are being split. */
   splitting: number;
-  /** Set while the harness does not answer: nothing counts or opens then. */
+  /** Set while the harness does not answer: nothing counts then. */
   lastSeen: number | null;
   loading: boolean;
   tabs: React.ReactNode;
+  /** The key of the story whose details are open. */
+  picked: string | null;
   onOpen: (story: OverviewStory) => void;
 }
 
-export function OverviewList({ stories, all, usual, splitting, lastSeen, loading, tabs, onOpen }: OverviewListProps): React.ReactElement {
+export function OverviewList({ stories, all, usual, splitting, lastSeen, loading, tabs, picked, onOpen }: OverviewListProps): React.ReactElement {
   const rows = stories.length + (splitting ? 1 : 0);
   // With one or two rows there is room for the path in words.
   const paths = rows > 2 ? 0 : stories.filter(hasPath).length;
@@ -161,7 +163,7 @@ export function OverviewList({ stories, all, usual, splitting, lastSeen, loading
       </div>
       <ul className="ov-rows">
         {stories.map((story) => (
-          <Row key={story.key} story={story} from={attemptOf(story, all)} usual={usual} inWords={paths > 0} lastSeen={lastSeen} onOpen={onOpen} />
+          <Row key={story.key} story={story} from={attemptOf(story, all)} usual={usual} inWords={paths > 0} lastSeen={lastSeen} picked={story.key === picked} onOpen={onOpen} />
         ))}
         {splitting > 0 && <li className="ov-note">{splitText(splitting, lastSeen)}.</li>}
         {rows === 0 && <li className="ov-note">{loading ? 'Connecting to KIT Harness…' : empty}</li>}

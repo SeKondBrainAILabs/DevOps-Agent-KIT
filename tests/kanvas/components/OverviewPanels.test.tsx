@@ -44,16 +44,19 @@ const tab = (name: string | RegExp) => screen.getByRole('tab', { name });
 const headline = () => screen.getByTestId('overview-headline').textContent;
 /** The boxes of what needs the user: the title, the lines under it and the button. */
 const boxes = () => [...asks()!.children].map((box) => cells(box));
-/** Click on `el`, and see that the page of its own story opens, and of its own attempt. */
+/** Click on `el`, for a card or a row also on the button of its details, and see that the page of its own story opens, and of its own attempt. */
 async function visit(el: HTMLElement) {
   const read = jest.spyOn(window.api.harness, 'getStory');
   el.focus();
   fireEvent.click(el);
+  if (!el.closest('.ov-ask')) fireEvent.click(screen.getByText('Open the story view'));
   await pass(100);
   expect(screen.queryByTestId('coding-overview')).toBeNull();
-  expect(read.mock.calls.pop()!.join('/')).toBe((el.dataset.row ?? el.dataset.key)!.split(' ').pop());
+  expect(read.mock.calls.pop()!.join('/')).toBe(el.dataset.row!.split(' ').pop());
 }
 const back = () => fireEvent.click(screen.getByRole('button', { name: '← Overview' }));
+/** Close the details after Back: the focus goes to the row that they came from. */
+const close = () => fireEvent.click(screen.getByText('Close'));
 let parsed: ReturnType<typeof postcss.parse> | undefined;
 const sheets = () => (parsed ??= postcss.parse(['globals', 'overview', 'terminal', 'panels'].map((name) => readFileSync(join(process.cwd(), `renderer/styles/${name}.css`), 'utf8')).join('\n')));
 /** What the rule with this selector says, in the query `around` or outside of any. */
@@ -373,6 +376,7 @@ describe('Panels of the Overview (KC-S2.1.20)', () => {
     await visit(row('KC-S9.12.2'));
     back();
     await pass(100);
+    close();
     expect(row('KC-S9.12.2')).toHaveFocus();
     expect(screen.queryByTestId('terminal')).toBeNull();
     // Each row opens its own story, and of two attempts its own one.
@@ -382,6 +386,7 @@ describe('Panels of the Overview (KC-S2.1.20)', () => {
       await visit(document.querySelector<HTMLElement>(`[data-row="${key}"]`)!);
       back();
       await pass(100);
+      close();
       expect(document.activeElement).toHaveAttribute('data-row', key);
     }
     // It ends while its page is open: then its row is in the other panel.
@@ -390,11 +395,13 @@ describe('Panels of the Overview (KC-S2.1.20)', () => {
     await pass(20 * SECOND);
     back();
     await pass(20 * SECOND);
+    close();
     expect(end('KC-S9.12.2')).toHaveFocus();
     // A card still gets its own focus.
     await visit(screen.getByTestId('flow-card-KC-S9.12.2'));
     back();
     await pass(100);
+    close();
     expect(screen.getByTestId('flow-card-KC-S9.12.2')).toHaveFocus();
     // With the switch of the view the focus stays there.
     await visit(end('KC-S9.12.1'));
@@ -404,6 +411,7 @@ describe('Panels of the Overview (KC-S2.1.20)', () => {
     await pass(100);
     expect(button).toHaveFocus();
     fireEvent.click(row('KC-S9.12.3'));
+    fireEvent.click(within(screen.getByTestId('overview-detail')).getByText('Decide on the board'));
     await pass(100);
     expect(screen.getByTestId('coding-board')).toBeInTheDocument();
   });
@@ -416,10 +424,9 @@ describe('Panels of the Overview (KC-S2.1.20)', () => {
     expect(screen.getByTestId('terminal-log')).toHaveAccessibleName(/^Journal of KC-S9\.13\.1/);
     server.down = true;
     await pass(20 * SECOND);
-    fireEvent.click(tab('Last known: at work and waiting'));
-    expect(end('KC-S9.13.1')).toHaveAttribute('aria-disabled', 'true');
-    fireEvent.click(tab('Terminal'));
-    expect(end('KC-S9.13.1')).not.toHaveAttribute('aria-disabled');
+    close();
+    fireEvent.click(end('KC-S9.13.4'));
+    expect(screen.getByTestId('terminal-log')).toHaveAccessibleName(/^Journal of KC-S9\.13\.4/);
   });
 
   it('speaks of the past and opens nothing while the harness is away', async () => {
@@ -440,7 +447,7 @@ describe('Panels of the Overview (KC-S2.1.20)', () => {
     ]);
     expect(rows(finished()).map((el) => el.children[3].textContent)).toEqual(['30 s before', '20 min before']);
     const before = ['overview-list', 'needs-you', 'just-finished'].map((id) => screen.getByTestId(id).innerHTML);
-    for (const el of [...rows(list()), ...rows(asks()!), ...rows(finished())]) {
+    for (const el of rows(asks()!)) {
       expect(el).toHaveAttribute('aria-disabled', 'true');
       fireEvent.click(el);
     }
@@ -448,7 +455,7 @@ describe('Panels of the Overview (KC-S2.1.20)', () => {
     expect(['overview-list', 'needs-you', 'just-finished'].map((id) => screen.getByTestId(id).innerHTML)).toEqual(before);
     server.down = false;
     await pass(20 * SECOND);
-    expect(rows(list()).some((el) => el.hasAttribute('aria-disabled'))).toBe(false);
+    expect(rows(asks()!).some((el) => el.hasAttribute('aria-disabled'))).toBe(false);
   });
 
   it('changes between the tabs with the mouse, the arrow keys and the button in the header', async () => {

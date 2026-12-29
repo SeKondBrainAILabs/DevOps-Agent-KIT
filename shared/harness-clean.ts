@@ -195,6 +195,12 @@ export function cleanText(text: string, limit = TEXT_CHARS): string {
   return long || clean.length > limit ? `${clean.slice(0, limit - 1).trimEnd()}\u2026` : clean;
 }
 
+/**
+ * A text that was made of any value, as overviewAt makes one of a reason, a state or a model: what was no text is left out.
+ */
+export const cleanWord = (value: unknown): string =>
+  (typeof value === 'string' ? cleanText(value) : '').replace(/\[object \w+\]|^(undefined|null)$/g, '').replace(/^[\s,]+|[\s,]+$/g, '');
+
 const COMMAND_KEY = /(?:command|cmd|script|code|argv|args|verify)s?$/i;
 const PATH_KEY = /path|file|dir|target|cwd/i;
 const CONTENT_KEY = /content|text|body|old|new|before|after|value|data|stdin|stdout|stderr|output|tail|error|diff/i;
