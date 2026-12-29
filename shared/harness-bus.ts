@@ -1,6 +1,7 @@
 /**
  * What the FeatureBus drawer says (KC-S2.1.22): the events of the harness as cards, who is connected, and whether
  * Kora HAI is asked now. All texts of an event are cleaned here (harness-clean), and an event in any shape gives a card.
+ * It also says which events a filter and a story have (KC-S2.1.23).
  */
 
 import { cleanPayload, cleanText, TEXT_CHARS } from './harness-clean';
@@ -38,6 +39,43 @@ export function busEvents(run_id: string, frames: HarnessFrame[]): BusEvent[] {
   }).filter(({ at }) => !Number.isNaN(at));
 }
 
+// -- what is shown --------------------------------------------------------------------------------
+
+/**
+ * Beside the phases: the types by which a story changes its place or its state in the Overview or is skipped, and those by
+ * which a run is submitted, proposed, decided, paused, resumed, reopened or ended.
+ */
+const STEPS = [
+  'run_(submitted|proposed|decision|cancelled|paused|resumed|reopened)', 'terminal', 'story_(started|requeued|skipped|crashed)',
+  'triage', 'waiting_for_story', 'outage_wait', '(outage|host)_wait_expired', 'suspected_harness_bug', 'review_not_an_outage',
+  'plan_gate', 'plan_decision', '(answer_|review_)?resumed', 'answered', 'pr_(opened|revised)', 'revise_(requested|started|failed|refused|cancelled|crashed)',
+];
+
+/**
+ * The filters over the list: the word on the button, the word for one of its events, and the types that it shows. A type
+ * goes by its name alone, so one that nobody knows yet is found under All, and under HAI, Kemory or Steps too when its
+ * name says so. A wait for the memory of the machine is no event of Kemory.
+ */
+export const BUS_FILTERS: readonly [name: string, one: string, types: RegExp][] = [
+  ['All', 'event', /^/],
+  ['HAI', 'HAI event', /\.hai[._]|\.reuse_check/],
+  ['Kemory', 'Kemory event', /kemory|blackboard|\.memory_(?!wait)/],
+  ['Steps', 'step', new RegExp(`^kit\\.phase\\.|\\.(${STEPS.join('|')})$`)],
+];
+
+/** The stories that these events name, in the order of their ids. */
+export function storiesIn(events: BusEvent[]): string[] {
+  const ids = new Set(events.flatMap(({ story }) => (typeof story === 'string' && story ? [story] : [])));
+  return [...ids].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+}
+
+/** All events of one story, and those of a whole run in which no other story has an event. */
+export function eventsOf(events: BusEvent[], story: string): BusEvent[] {
+  const [mine, shared] = [new Set<string>(), new Set<string>()];
+  for (const event of events) if (event.story !== null) (event.story === story ? mine : shared).add(event.run_id);
+  return events.filter((event) => event.story === story || (event.story === null && mine.has(event.run_id) && !shared.has(event.run_id)));
+}
+
 /**
  * Who is really connected. No harness reports a state of the bus yet, so what is known of the two sides of HAI is how
  * the harness is built: it calls HAI directly, and no event of any run so far came from HAI.
@@ -59,7 +97,7 @@ export interface HaiCalls {
   starts: boolean | null;
 }
 
-const storyText = (story: unknown) => (typeof story === 'string' && story ? cleanText(story) : 'a story without a name');
+export const storyText = (story: unknown) => (typeof story === 'string' && story ? cleanText(story) : 'a story without a name');
 
 /**
  * The calls to HAI in these events, which come in the order of time. A start is over with its answer, with the next move
@@ -133,6 +171,12 @@ function wordsOf(value: unknown): string {
 }
 const short = (text: string) => (text.length > TEXT_CHARS ? `${text.slice(0, TEXT_CHARS - 1)}\u2026` : text);
 
+/** What HAI found, the best first. */
+export interface BusAnswer {
+  text: string;
+  finds: [kind: string, name: string, fit: string][];
+}
+
 export interface BusCard {
   type: string;
   from: string;
@@ -141,8 +185,10 @@ export interface BusCard {
   /** null for an event of the run itself. */
   story: string | null;
   failed: boolean;
-  /** The payload without the story. */
+  /** The payload without the story; none when there is an answer. */
   values: [name: string, value: string][];
+  /** For an answer of HAI with a list of what it found. */
+  answer: BusAnswer | null;
 }
 
 function sidesOf(type: string, source: string, payload: Record<string, any>): [from: string, to: string] {
@@ -179,10 +225,39 @@ function readPayload(payload: unknown): [known: Record<string, any>, values: Bus
   }
 }
 
+const DAY_S = 24 * 60 * 60;
+const fitOf = ({ confidence: fit }: Record<string, any>) => (typeof fit === 'number' && fit >= 0 && fit <= 1 ? fit : -1);
+/** HAI repairs a skill under a new name each time; of all repairs the last one is enough. */
+const nameText = (name: unknown) => (typeof name === 'string' && name.trim() ? name.replace(/(?:_repair_[\da-f]+)*_repair_([\da-f]+)$/, ' (repair $1)') : 'without a name');
+
+/**
+ * The answer of HAI in a cleaned payload. A fit goes from 0 to 1, and any other value says nothing. Of the search before
+ * planning the harness keeps only the finds that are active, and names the others in `inactive`.
+ */
+function answerOf({ candidates, inactive, seconds }: Record<string, any>): BusAnswer | null {
+  if (!Array.isArray(candidates)) return null;
+  const found = candidates.map(fieldsOf).sort((a, b) => fitOf(b) - fitOf(a));
+  const best = found.length ? fitOf(found[0]) : -1;
+  const text = [
+    !found.length && !(Array.isArray(inactive) && inactive.length) ? 'HAI found nothing.' : found.some((one) => one.reusable === true) ? 'HAI found something to reuse.' : 'HAI found nothing to reuse.',
+    best >= 0 && `The best fit is ${best.toFixed(2)} of 1.`,
+    typeof seconds === 'number' && seconds >= 0 && seconds < DAY_S && `The answer took ${durationText(seconds * 1000)}.`,
+  ];
+  return {
+    text: text.filter(Boolean).join(' '),
+    finds: found.map((one) => [
+      typeof one.artifact_type === 'string' ? one.artifact_type : '',
+      `${nameText(one.name)}${one.reusable === true ? ', can be reused' : ''}`,
+      fitOf(one) >= 0 ? fitOf(one).toFixed(2) : 'not known',
+    ]),
+  };
+}
+
 /** What stands on the card of an event. */
 export function busCard({ type, story, frame }: BusEvent): BusCard {
   const { payload, source_agent_id: source } = fieldsOf(frame.data);
   const [known, values] = readPayload(payload);
+  const answer = type.endsWith('.reuse_check') ? answerOf(known) : null;
   const [from, to] = sidesOf(type, typeof source === 'string' && source ? cleanText(source) : 'an unnamed sender', known);
   return {
     type: cleanText(type) || 'an event without a name',
@@ -190,6 +265,7 @@ export function busCard({ type, story, frame }: BusEvent): BusCard {
     to,
     story: story === null ? null : storyText(story),
     failed: hasFailed(type, fieldsOf(payload)),
-    values,
+    values: answer ? [] : values,
+    answer,
   };
 }

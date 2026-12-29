@@ -492,12 +492,14 @@
 }
 .ov-count,
 .ov-ends,
-.ov-hai {
+.ov-hai,
+.ov-pick {
   flex: none;
   padding: 7px 14px;
   border-bottom: 1px solid var(--ov-rule);
   font-size: 12px;
   line-height: 17px;
+  overflow-wrap: anywhere;
 }
 .ov-hai,
 .ov-ends dd {
@@ -508,6 +510,34 @@
   min-height: 49px;
 }
 .ov-hai b {
+  font-weight: 600;
+  color: var(--ov-text);
+}
+/* The filters and the choice of a story, which goes below them in the narrow drawer. */
+.ov-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ov-pick > div {
+  display: flex;
+  gap: 6px;
+}
+.ov-pick .ov-tool {
+  margin: 0;
+  padding: 2px 10px;
+}
+.ov-pick select {
+  flex: 1 1 100px;
+  min-width: 0;
+  padding: 2px 6px;
+  border: 1px solid var(--ov-rule);
+  border-radius: var(--r-pill);
+  background: var(--ov-card);
+  color: var(--ov-soft);
+}
+.ov-pick .on {
+  border-color: var(--ov-text);
   font-weight: 600;
   color: var(--ov-text);
 }
@@ -600,4 +630,31 @@
 }
 .ov-events button {
   color: var(--ov-blue-text);
+}
+.ov-answer {
+  margin-top: 5px;
+}
+.ov-events table {
+  width: 100%;
+  margin-top: 4px;
+}
+.ov-events td {
+  padding: 2px 8px 2px 0;
+  border-top: 1px solid var(--ov-rule);
+  color: var(--ov-soft);
+  vertical-align: top;
+}
+.ov-events td:first-child {
+  max-width: 90px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ov-events td + td {
+  color: var(--ov-text);
+}
+.ov-events td:last-child {
+  padding-right: 0;
+  text-align: right;
+  white-space: nowrap;
 }

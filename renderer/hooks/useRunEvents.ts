@@ -61,7 +61,8 @@ export function reach(frames: HarnessFrame[], until: unknown): boolean {
 /**
  * What `take` makes of the events of each run, null for a run that cannot be read. After the id and a space can stand
  * the time of the run's last event: then the events are read again when those that are kept end before it. Or there stands
- * `going`: more events of this run will come, so these are not kept, as the usual times need all events of a run.
+ * `going`: more events of this run will come, so these are not kept, as the usual times need all events of a run. With
+ * `aside` at the end they are not kept either: so many runs are read for one story that they would push out the others.
  */
 export function useRunEvents<T>(ids: string[], ready: boolean, take: (frames: HarnessFrame[]) => T): ReadonlyMap<string, T | null> {
   return useReads(ids, ready, async (key, may) => {
@@ -71,7 +72,7 @@ export function useRunEvents<T>(ids: string[], ready: boolean, take: (frames: Ha
       const before = going ? undefined : kept.get(id);
       const as = going ? key : id;
       const mine = before && reach(before, until) ? before : await (calling.get(as) ?? call(id, as));
-      if (mine && !going) keep(id, mine);
+      if (mine && !going && !key.endsWith(' aside')) keep(id, mine);
       return mine;
     });
     return frames && take(frames);
