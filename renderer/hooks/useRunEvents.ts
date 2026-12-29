@@ -38,9 +38,9 @@ function keep(id: string, frames: HarnessFrame[]): void {
   }
 }
 
-function call(id: string): Promise<HarnessFrame[] | undefined> {
-  const mine = window.api.harness.events(id).then(({ data }) => data?.frames).finally(() => calling.delete(id));
-  calling.set(id, mine);
+function call(id: string, as: string): Promise<HarnessFrame[] | undefined> {
+  const mine = window.api.harness.events(id).then(({ data }) => data?.frames).finally(() => calling.delete(as));
+  calling.set(as, mine);
   return mine;
 }
 
@@ -52,12 +52,26 @@ export function inTurn<A>(may: () => boolean, ask: () => Promise<A | undefined>)
   return mine;
 }
 
-/** What `take` makes of the events of each run, null for a run that cannot be read. */
+/** Whether the events go up to the time that the list of runs gives for the last one; without such a time they do. */
+export function reach(frames: HarnessFrame[], until: unknown): boolean {
+  const end = typeof until === 'string' ? Date.parse(until) : NaN;
+  return Number.isNaN(end) || frames.some((frame) => typeof frame?.timestamp === 'string' && Date.parse(frame.timestamp) >= end);
+}
+
+/**
+ * What `take` makes of the events of each run, null for a run that cannot be read. After the id and a space can stand
+ * the time of the run's last event: then the events are read again when those that are kept end before it. Or there stands
+ * `going`: more events of this run will come, so these are not kept, as the usual times need all events of a run.
+ */
 export function useRunEvents<T>(ids: string[], ready: boolean, take: (frames: HarnessFrame[]) => T): ReadonlyMap<string, T | null> {
-  return useReads(ids, ready, async (id, may) => {
+  return useReads(ids, ready, async (key, may) => {
+    const [id, until] = key.split(' ');
     const frames = await inTurn(may, async () => {
-      const mine = kept.get(id) ?? (await (calling.get(id) ?? call(id)));
-      if (mine) keep(id, mine);
+      const going = until === 'going';
+      const before = going ? undefined : kept.get(id);
+      const as = going ? key : id;
+      const mine = before && reach(before, until) ? before : await (calling.get(as) ?? call(id, as));
+      if (mine && !going) keep(id, mine);
       return mine;
     });
     return frames && take(frames);

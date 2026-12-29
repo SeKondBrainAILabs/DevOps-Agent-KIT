@@ -2,7 +2,7 @@
  * OverviewView (KC-S2.1.13): the first view of the Coding tab. One sentence says what KIT Harness does
  * now, and the graph under it shows where every story is. Everything is drawn from one useHarnessLive.
  * Under the graph is a box with the list of the stories (KC-S2.1.20) and the terminal (KC-S2.1.15), beside it what
- * needs the user, what has just finished and the live log (KC-S2.1.21).
+ * needs the user, what has just finished and the live log (KC-S2.1.21). The FeatureBus drawer (KC-S2.1.22) opens over that column.
  */
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -14,6 +14,7 @@ import { useHarnessLive, type HarnessLive } from '../../../hooks/useHarnessLive'
 import { useOpenQuestions } from '../../../hooks/useOpenQuestions';
 import { useUsualTimes } from '../../../hooks/useUsualTimes';
 import { useUIStore } from '../../../store/uiStore';
+import { FeatureBusDrawer } from './FeatureBusDrawer';
 import { FlowGraph, onGraph, useTick } from './FlowGraph';
 import { HarnessOffline } from './HarnessOffline';
 import { JustFinished } from './JustFinished';
@@ -90,6 +91,12 @@ export function OverviewView({ slot, presses }: { slot: HTMLElement | null; pres
   /** Is there room for the graph and the terminal? */
   const [room, setRoom] = useState(true);
   const [followed, setFollowed] = useState<string | null>(null);
+  const [bus, setBus] = useState(false);
+  const drawer = useRef<HTMLElement>(null);
+  const busButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (bus) drawer.current?.focus();
+  }, [bus]);
   const answered = useRef(false);
   if (status === 'ready') answered.current = true;
   const places = useRef<Places>(null);
@@ -127,11 +134,16 @@ export function OverviewView({ slot, presses }: { slot: HTMLElement | null; pres
     // It opens beside the graph again.
     setLarger(false);
   };
+  const closeBus = () => {
+    setBus(false);
+    busButton.current?.focus();
+  };
   const openView = (next: OverviewStory) => {
     // A held run is approved as a whole, and that stands on the board.
     if (next.ask === 'run') return board();
     opened.current = clicked.current ? null : next.key;
     if (box === 'behind') setBox('list');
+    setBus(false);
     setStory(next);
   };
   /** The open terminal shows the story of the card or the row that is clicked. */
@@ -147,7 +159,15 @@ export function OverviewView({ slot, presses }: { slot: HTMLElement | null; pres
     body = <StoryRunView runId={story.run_id} storyId={story.story_id} from="Overview" onBack={() => setStory(null)} />;
   } else if (picture) {
     body = (
-      <div className={`ov ov-page${offline ? ' offline' : ''}`} data-testid="coding-overview">
+      <div
+        className={`ov ov-page${offline ? ' offline' : ''}${bus ? ' beside' : ''}`}
+        onKeyDown={(event) => {
+          if (!bus || event.key !== 'Escape') return;
+          event.stopPropagation();
+          closeBus();
+        }}
+        data-testid="coding-overview"
+      >
         <div className="ov-top">
           <Headline live={live} stories={stories} usual={usual} places={places.current} splitting={splitting} unsure={unsure} />
           {offline && (
@@ -216,6 +236,7 @@ export function OverviewView({ slot, presses }: { slot: HTMLElement | null; pres
             <OverviewLog runs={loading ? [] : runs} at={at} stories={loading ? [] : stories} usual={usual} lastSeen={away} loading={loading} />
           </div>
         </div>
+        {bus && <FeatureBusDrawer ref={drawer} live={live} at={at} onClose={closeBus} />}
       </div>
     );
   } else {
@@ -229,6 +250,12 @@ export function OverviewView({ slot, presses }: { slot: HTMLElement | null; pres
             <button type="button" className="ov-tool" aria-pressed={terminal} title="The journal of one story, line by line" onClick={toggle}>
               <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4l4 4-4 4M9 12h5" /></svg>
               Terminal
+            </button>
+          )}
+          {picture && (
+            <button ref={busButton} type="button" className="ov-tool" aria-pressed={bus} title="Every event of today" onClick={() => (bus ? closeBus() : setBus(true))}>
+              <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 7v2M5 4.5a5 5 0 000 7M11 4.5a5 5 0 010 7M2.7 2.5a8 8 0 000 11M13.3 2.5a8 8 0 010 11" /></svg>
+              FeatureBus
             </button>
           )}
           <Health live={live} />
