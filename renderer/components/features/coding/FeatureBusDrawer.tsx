@@ -2,7 +2,7 @@
  * FeatureBusDrawer (KC-S2.1.22): every event of today from the journals of the harness, the newest first, over the
  * column beside the graph. It says who is really connected and whether Kora HAI is asked now. It is there only while it is open.
  * Filters choose among the events, and with a story chosen it shows all that is known of that story (KC-S2.1.23). Both
- * choices are gone when it is closed.
+ * choices are gone when it is closed. The parts that the Kemory drawer has too are exported (KC-S2.1.24).
  */
 
 import React, { forwardRef, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -12,7 +12,7 @@ import {
 import { cleanText } from '../../../../shared/harness-clean';
 import { count, dayText } from '../../../../shared/harness-headline';
 import { midnightOf } from '../../../../shared/harness-today';
-import { useBusEvents } from '../../../hooks/useBusEvents';
+import { useBusEvents, type BusReach } from '../../../hooks/useBusEvents';
 import type { HarnessLive } from '../../../hooks/useHarnessLive';
 import { useTick } from './FlowGraph';
 import { clock } from './OverviewList';
@@ -21,6 +21,11 @@ import { AT_END } from './TerminalPane';
 /** So many cards are drawn, and so many values, or finds of HAI, stand on one until the user asks for all. */
 const MOST = 70;
 const VALUES = 5;
+
+/** The story of an event, null for the whole run. */
+export function Whose({ run, story }: { run: string; story: string | null }): React.ReactElement {
+  return <small title={`Run ${run}`}>{story ?? `whole run …${run.slice(-6)}`}</small>;
+}
 
 /** `dated`: the day stands beside the time. */
 function Card({ event, dated }: { event: BusEvent; dated: boolean }): React.ReactElement {
@@ -40,7 +45,7 @@ function Card({ event, dated }: { event: BusEvent; dated: boolean }): React.Reac
       <p className="ov-way">
         <span>{from}</span>
         {to && <>{' '}<i aria-hidden="true">→</i><span className="sr-only">to</span> <span>{to}</span></>}
-        <small title={`Run ${run}`}>{story ?? `whole run …${run.slice(-6)}`}</small>
+        <Whose run={run} story={story} />
       </p>
       {values.length > 0 && (
         <dl>
@@ -63,10 +68,15 @@ function Card({ event, dated }: { event: BusEvent; dated: boolean }): React.Reac
   );
 }
 
-/** The cards. At the top the newest are in view; once the user scrolls down nothing moves until he is back. */
-function Cards({ events, empty, dated }: { events: BusEvent[]; empty: string; dated: boolean }): React.ReactElement {
+/**
+ * The list of a drawer, the newest first, where `one` is the word for an entry. At the top the newest are in view; once
+ * the user scrolls down nothing moves until he is back.
+ */
+export function Cards<T extends { key: string; at: number }>({ events, empty, one, draw }: {
+  events: T[]; empty: string; one: string; draw: (event: T) => React.ReactElement;
+}): React.ReactElement {
   const box = useRef<HTMLDivElement>(null);
-  const [held, setHeld] = useState<BusEvent[] | null>(null);
+  const [held, setHeld] = useState<T[] | null>(null);
   const shown = held ?? events;
   const seen = useMemo(() => new Set(held?.map(({ key }) => key)), [held]);
   /** Older events that come later, as those of a run that is read only now, are not new. */
@@ -94,7 +104,7 @@ function Cards({ events, empty, dated }: { events: BusEvent[]; empty: string; da
         ref={box}
         className="ov-events selectable"
         role="group"
-        aria-label="Events, the newest first"
+        aria-label={`${one[0].toUpperCase()}${one.slice(1)}s, the newest first`}
         tabIndex={0}
         onScroll={() => {
           const down = box.current!.scrollTop >= AT_END;
@@ -102,10 +112,8 @@ function Cards({ events, empty, dated }: { events: BusEvent[]; empty: string; da
         }}
         data-testid="bus-events"
       >
-        <ul>
-          {shown.slice(0, MOST).map((event) => <Card key={event.key} event={event} dated={dated} />)}
-        </ul>
-        {older > 0 && <p className="ov-note">{count(older, 'older event')} not shown</p>}
+        <ul>{shown.slice(0, MOST).map(draw)}</ul>
+        {older > 0 && <p className="ov-note">{count(older, `older ${one}`)} not shown</p>}
         {shown.length === 0 && <p className="ov-note">{empty}</p>}
       </div>
     </>
@@ -121,22 +129,71 @@ function AboutHai({ calls, lastSeen, since, behind }: { calls: HaiCalls; lastSee
   return <p className="ov-hai" data-testid="bus-hai">{main && <b>{main}</b>} {rest}</p>;
 }
 
-interface FeatureBusDrawerProps {
+/** The filters of a drawer, by their names. */
+export function Filters({ names, chosen, label, onChoose }: { names: string[]; chosen: string; label: string; onChoose: (at: number) => void }): React.ReactElement {
+  return (
+    <div role="group" aria-label={label}>
+      {names.map((name, i) => (
+        <button key={name} type="button" className="ov-tool" aria-pressed={name === chosen} onClick={() => onChoose(i)}>{name}</button>
+      ))}
+    </div>
+  );
+}
+
+export interface DrawerProps {
   live: HarnessLive;
   /** The time of the state on screen. */
   at: number;
   onClose: () => void;
 }
 
-export const FeatureBusDrawer = forwardRef<HTMLElement, FeatureBusDrawerProps>(function FeatureBusDrawer({ live, at, onClose }, ref) {
+interface FrameProps extends DrawerProps {
+  name: string;
+  /** What was counted, of the story or, when that is null, of today, and how much of that is here. */
+  numbers: string;
+  story: string | null;
+  reach: BusReach;
+  testid: string;
+  children: React.ReactNode;
+}
+
+/** What every drawer has: its place, its name, Close, and the line with its numbers, which says how far they are true. */
+export const Drawer = forwardRef<HTMLElement, FrameProps>(function Drawer({ live, at, onClose, name, numbers, story, reach, testid, children }, ref) {
+  const { reading, failed: lost, partial } = reach;
+  const offline = live.status === 'offline';
+  // While the harness is away nothing else draws this again, and at midnight today becomes a date.
+  useTick(5_000, !offline);
+  const waits = live.status === 'loading' || reading > 0;
+  const day = midnightOf(at) === midnightOf(Date.now()) ? 'today' : `on ${dayText(at)}`;
+  let title = `Reading the events of ${story === null ? 'today' : storyText(story)}…`;
+  if (offline || !waits) {
+    title = `${waits || lost || partial ? 'At least ' : ''}${numbers} ${story === null ? day : `of ${storyText(story)}`}`;
+    if (offline) title += ` until ${clock(at)}${story === null || day === 'today' ? '' : ` ${day}`}`;
+    if (partial && story === null) title += ', in the runs of the last 7 days';
+    const notes = [
+      partial && story !== null && 'Not all runs older than 7 days are read.',
+      lost ? `${count(lost, 'run')} cannot be read in full.` : waits && 'Not every run was read.',
+    ].filter(Boolean);
+    if (notes.length) title += `. ${notes.join(' ')}`;
+  }
+  return (
+    <section ref={ref} className="ov-box ov-bus" aria-label={name} tabIndex={-1} data-testid={testid}>
+      <div className="ov-tabs">
+        <h2>{name}</h2>
+        <button type="button" className="kb-btn-sm" onClick={onClose}>Close</button>
+      </div>
+      <p className="ov-count" data-testid="bus-count">{title}</p>
+      {children}
+    </section>
+  );
+});
+
+export const FeatureBusDrawer = forwardRef<HTMLElement, DrawerProps>(function FeatureBusDrawer({ live, at, onClose }, ref) {
   const [filter, setFilter] = useState(BUS_FILTERS[0]);
   /** The id as the events have it, null for all stories. */
   const [story, setStory] = useState<string | null>(null);
   const { events, today, asked, behind } = useBusEvents(live, at, story !== null);
-  const { reading, failed: lost, partial } = asked;
   const offline = live.status === 'offline';
-  // While the harness is away nothing else draws this again, and at midnight today becomes a date.
-  useTick(5_000, !offline);
   const midnight = midnightOf(at);
   const [name, one, types] = filter;
   const shown = useMemo(
@@ -147,38 +204,17 @@ export const FeatureBusDrawer = forwardRef<HTMLElement, FeatureBusDrawerProps>(f
   const stories = useMemo(() => storiesIn(events), [events]);
   const calls = useMemo(() => haiCalls(events), [events]);
 
-  const waits = live.status === 'loading' || reading > 0;
-  const day = midnight === midnightOf(Date.now()) ? 'today' : `on ${dayText(at)}`;
-  let title = `Reading the events of ${story === null ? 'today' : storyText(story)}…`;
-  if (offline || !waits) {
-    title = `${waits || lost || partial ? 'At least ' : ''}${count(shown.length, one)} ${story === null ? day : `of ${storyText(story)}`}`;
-    if (offline) title += ` until ${clock(at)}${story === null || day === 'today' ? '' : ` ${day}`}`;
-    if (partial && story === null) title += ', in the runs of the last 7 days';
-    const notes = [
-      partial && story !== null && 'Not all runs older than 7 days are read.',
-      lost ? `${count(lost, 'run')} cannot be read in full.` : waits && 'Not every run was read.',
-    ].filter(Boolean);
-    if (notes.length) title += `. ${notes.join(' ')}`;
-  }
+  const waits = live.status === 'loading' || asked.reading > 0;
   /** The sentence about HAI is about all stories, so the runs of one story say nothing for it. */
   const isWhole = live.status !== 'loading' && !today.reading && !today.failed && !today.partial;
   return (
-    <section ref={ref} className="ov-box ov-bus" aria-label="FeatureBus" tabIndex={-1} data-testid="feature-bus">
-      <div className="ov-tabs">
-        <h2>FeatureBus</h2>
-        <button type="button" className="kb-btn-sm" onClick={onClose}>Close</button>
-      </div>
-      <p className="ov-count" data-testid="bus-count">{title}</p>
+    <Drawer ref={ref} live={live} at={at} onClose={onClose} name="FeatureBus" numbers={count(shown.length, one)} story={story} reach={asked} testid="feature-bus">
       <dl className="ov-ends">
         {busLines(live.status).map(([who, how, answers]) => <div key={who} className={answers ? 'ok' : ''}><dt>{who}</dt> <dd>{how}</dd></div>)}
       </dl>
       <AboutHai calls={calls} lastSeen={offline ? live.lastSeen : null} since={isWhole ? midnight : null} behind={behind} />
       <div className="ov-pick">
-        <div role="group" aria-label="Which events">
-          {BUS_FILTERS.map((each) => (
-            <button key={each[0]} type="button" className="ov-tool" aria-pressed={each === filter} onClick={() => setFilter(each)}>{each[0]}</button>
-          ))}
-        </div>
+        <Filters names={BUS_FILTERS.map(([each]) => each)} chosen={name} label="Which events" onChoose={(i) => setFilter(BUS_FILTERS[i])} />
         <select
           aria-label="Which story"
           className={story === null ? '' : 'on'}
@@ -191,7 +227,13 @@ export const FeatureBusDrawer = forwardRef<HTMLElement, FeatureBusDrawerProps>(f
         </select>
       </div>
       {/* With another choice it begins at the top again. */}
-      <Cards key={`${name} ${story ?? ''}`} events={shown} empty={waits ? 'Not read yet.' : `No ${one} here.`} dated={story !== null} />
-    </section>
+      <Cards
+        key={`${name} ${story ?? ''}`}
+        events={shown}
+        empty={waits ? 'Not read yet.' : `No ${one} here.`}
+        one="event"
+        draw={(event) => <Card key={event.key} event={event} dated={story !== null} />}
+      />
+    </Drawer>
   );
 });
