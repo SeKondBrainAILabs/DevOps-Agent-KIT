@@ -2,7 +2,8 @@
  * OverviewView (KC-S2.1.13): the first view of the Coding tab. One sentence says what KIT Harness does
  * now, and the graph under it shows where every story is. Everything is drawn from one useHarnessLive.
  * Under the graph is a box with the list of the stories (KC-S2.1.20) and the terminal (KC-S2.1.15), beside it what
- * needs the user, what has just finished and the live log (KC-S2.1.21). The FeatureBus drawer (KC-S2.1.22) opens over that column.
+ * needs the user, what has just finished and the live log (KC-S2.1.21). Over that column opens the FeatureBus drawer
+ * (KC-S2.1.22) or the Kemory drawer (KC-S2.1.24), one at a time.
  */
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -18,6 +19,7 @@ import { FeatureBusDrawer } from './FeatureBusDrawer';
 import { FlowGraph, onGraph, useTick } from './FlowGraph';
 import { HarnessOffline } from './HarnessOffline';
 import { JustFinished } from './JustFinished';
+import { KemoryDrawer } from './KemoryDrawer';
 import { NeedsYou } from './NeedsYou';
 import { BoxTabs, inList, OverviewList } from './OverviewList';
 import { OverviewLog } from './OverviewLog';
@@ -91,12 +93,14 @@ export function OverviewView({ slot, presses }: { slot: HTMLElement | null; pres
   /** Is there room for the graph and the terminal? */
   const [room, setRoom] = useState(true);
   const [followed, setFollowed] = useState<string | null>(null);
-  const [bus, setBus] = useState(false);
+  /** The drawer that is open: opening one closes the other. */
+  const [beside, setBeside] = useState<'bus' | 'kemory' | null>(null);
   const drawer = useRef<HTMLElement>(null);
   const busButton = useRef<HTMLButtonElement>(null);
+  const kemoryButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (bus) drawer.current?.focus();
-  }, [bus]);
+    if (beside) drawer.current?.focus();
+  }, [beside]);
   const answered = useRef(false);
   if (status === 'ready') answered.current = true;
   const places = useRef<Places>(null);
@@ -134,16 +138,16 @@ export function OverviewView({ slot, presses }: { slot: HTMLElement | null; pres
     // It opens beside the graph again.
     setLarger(false);
   };
-  const closeBus = () => {
-    setBus(false);
-    busButton.current?.focus();
+  const closeDrawer = () => {
+    setBeside(null);
+    (beside === 'bus' ? busButton : kemoryButton).current?.focus();
   };
   const openView = (next: OverviewStory) => {
     // A held run is approved as a whole, and that stands on the board.
     if (next.ask === 'run') return board();
     opened.current = clicked.current ? null : next.key;
     if (box === 'behind') setBox('list');
-    setBus(false);
+    setBeside(null);
     setStory(next);
   };
   /** The open terminal shows the story of the card or the row that is clicked. */
@@ -160,11 +164,11 @@ export function OverviewView({ slot, presses }: { slot: HTMLElement | null; pres
   } else if (picture) {
     body = (
       <div
-        className={`ov ov-page${offline ? ' offline' : ''}${bus ? ' beside' : ''}`}
+        className={`ov ov-page${offline ? ' offline' : ''}${beside ? ' beside' : ''}`}
         onKeyDown={(event) => {
-          if (!bus || event.key !== 'Escape') return;
+          if (!beside || event.key !== 'Escape') return;
           event.stopPropagation();
-          closeBus();
+          closeDrawer();
         }}
         data-testid="coding-overview"
       >
@@ -236,7 +240,8 @@ export function OverviewView({ slot, presses }: { slot: HTMLElement | null; pres
             <OverviewLog runs={loading ? [] : runs} at={at} stories={loading ? [] : stories} usual={usual} lastSeen={away} loading={loading} />
           </div>
         </div>
-        {bus && <FeatureBusDrawer ref={drawer} live={live} at={at} onClose={closeBus} />}
+        {beside === 'bus' && <FeatureBusDrawer ref={drawer} live={live} at={at} onClose={closeDrawer} />}
+        {beside === 'kemory' && <KemoryDrawer ref={drawer} live={live} at={at} onClose={closeDrawer} />}
       </div>
     );
   } else {
@@ -253,9 +258,24 @@ export function OverviewView({ slot, presses }: { slot: HTMLElement | null; pres
             </button>
           )}
           {picture && (
-            <button ref={busButton} type="button" className="ov-tool" aria-pressed={bus} title="Every event of today" onClick={() => (bus ? closeBus() : setBus(true))}>
+            <button ref={busButton} type="button" className="ov-tool" aria-pressed={beside === 'bus'} title="Every event of today" onClick={() => (beside === 'bus' ? closeDrawer() : setBeside('bus'))}>
               <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 7v2M5 4.5a5 5 0 000 7M11 4.5a5 5 0 010 7M2.7 2.5a8 8 0 000 11M13.3 2.5a8 8 0 010 11" /></svg>
               FeatureBus
+            </button>
+          )}
+          {picture && (
+            <button
+              ref={kemoryButton}
+              type="button"
+              className="ov-tool"
+              aria-pressed={beside === 'kemory'}
+              title="What was looked up and saved in Kemory today"
+              onClick={() => (beside === 'kemory' ? closeDrawer() : setBeside('kemory'))}
+            >
+              <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M3 4a5 2 0 0010 0a5 2 0 00-10 0v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2" />
+              </svg>
+              Kemory
             </button>
           )}
           <Health live={live} />

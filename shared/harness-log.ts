@@ -83,7 +83,7 @@ const named = (names: unknown[]) => (names.length < 3 ? names.join(' and ') : `$
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** A role such as test-writer or qa-functional, by the name of its station. */
-function roleName(role: unknown): string {
+export function roleName(role: unknown): string {
   if (role === 'reviewer') return 'Reviewer';
   const phase = Object.keys(PHASE_ROLES).find((key) => PHASE_ROLES[key] === role);
   return phase ? STATION_NAMES[PHASES[phase]] : capital(String(role ?? 'role'));

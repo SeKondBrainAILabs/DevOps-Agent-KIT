@@ -428,7 +428,7 @@
   color: var(--ov-amber-text);
 }
 
-/* The FeatureBus drawer: it lies over the column and is as wide as that, so the graph and the list stay whole. */
+/* A drawer, FeatureBus or Kemory: it lies over the column and is as wide as that, so the graph and the list stay whole. */
 
 .ov-tool:not(:last-of-type) {
   margin-right: 0;
@@ -657,4 +657,29 @@
   padding-right: 0;
   text-align: right;
   white-space: nowrap;
+}
+
+/* The Kemory drawer: the names of its rows are words. What was used stands in a column as wide as each of its words, so
+   nothing moves when a memory turns to used. */
+
+.ov-pick.ov-kemory > div {
+  flex-wrap: wrap;
+}
+.ov-kemory b {
+  font-family: inherit;
+  letter-spacing: normal;
+}
+.ov-events .ov-kemory td {
+  max-width: none;
+  color: var(--ov-text);
+  white-space: normal;
+}
+.ov-events .ov-kemory td + td {
+  width: 66px;
+  color: var(--ov-soft);
+  white-space: nowrap;
+}
+.ov-events .ov-kemory .used {
+  font-weight: 600;
+  color: var(--ov-green-text);
 }

@@ -18,7 +18,7 @@ export interface BusEvent {
   frame: HarnessFrame;
 }
 
-const fieldsOf = (value: unknown): Record<string, any> => (value && typeof value === 'object' && !Array.isArray(value) ? value : {});
+export const fieldsOf = (value: unknown): Record<string, any> => (value && typeof value === 'object' && !Array.isArray(value) ? value : {});
 
 /**
  * The events of a run in the order of its journal. The frame `terminal` is none: kit.run.terminal stands for it.
