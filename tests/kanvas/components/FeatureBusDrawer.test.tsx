@@ -12,7 +12,7 @@ import { busCard, busEvents, haiCalls, haiText } from '../../../shared/harness-b
 import { runsOfToday } from '../../../shared/harness-today';
 import type { HarnessRunSummary } from '../../../shared/harness-types';
 import { atWork, done, question, run, serve, START, type Row } from '../fixtures/harness/panelRuns';
-import { framesOf, MINUTE, type Served } from '../fixtures/harness/usualRuns';
+import { DAK, framesOf, MINUTE, runOf, WAY, type Served } from '../fixtures/harness/usualRuns';
 
 const SECOND = 1000;
 const HOUR = 60 * MINUTE;
@@ -269,6 +269,24 @@ describe('FeatureBus drawer of the Overview (KC-S2.1.22)', () => {
     await pass(2 * MINUTE);
     expect(title()).toBe('10 events today');
     expect(extra().slice(before)).toEqual([late.entry.run_id, late.entry.run_id]);
+    // A run that the drawer reads at its start is read again after its end, as the usual times need all its events. The fifth stay gives the first usual time.
+    cleanup();
+    const now = Date.now();
+    const four = [1, 2, 3, 4].map((hours) => runOf(DAK, WAY, { ended: now - hours * HOUR }));
+    const young = runOf(DAK, WAY, { ended: now });
+    const { entry, reply, frames } = young;
+    Object.assign(young, { entry: { ...entry, status: 'running' }, reply: { ...reply, status: 'running' }, frames: frames.slice(0, 2) });
+    const { server } = await open([...four, runOf(DAK, WAY.slice(0, 5), { since: now - 5 * MINUTE, story: 'KC-S9.6.5' })]);
+    const answer = (window as any).api.harness.events.getMockImplementation();
+    (window as any).api.harness.events.mockImplementation(async (...args: unknown[]) => { await new Promise((go) => { setTimeout(go, 900); }); return answer(...args); });
+    const reads = () => extra().filter((id) => id === entry.run_id).length;
+    const usual = () => screen.getByTestId('flow-card-KC-S9.6.5').title.includes('usual 17 min');
+    server.runs.unshift(young);
+    await steps(9);
+    expect([reads(), usual()]).toEqual([1, false]);
+    Object.assign(young, { entry, reply, frames });
+    await steps(9);
+    expect([reads(), usual()]).toEqual([2, true]);
   });
 
   it('says that it reads, and which runs cannot be read', async () => {
