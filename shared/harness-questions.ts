@@ -63,13 +63,22 @@ export function withOpenOnly<T extends OverviewRun>(run: T, list: HarnessRunSumm
   return { ...run, run: { ...run.run, stories: run.run.stories.filter(({ story_id }) => open.includes(story_id)) } };
 }
 
-/** The open questions that a newer harness names in the list itself: one run for each, as no station is known. */
-export function askedInList({ blocked = [], ...entry }: HarnessRunSummary, now: number): OverviewRun[] {
+/**
+ * The open questions that a newer harness names in the list itself. `read` is their run as it was read before, if it was: what its
+ * events say of them stays. Else it is one run for each, as no station is known.
+ */
+export function askedInList({ blocked = [], ...entry }: HarnessRunSummary, now: number, read?: OverviewRun): OverviewRun[] {
   const totals = { sessions: 0, tokens_in: 0, tokens_out: 0, cost: 0 };
-  return blocked.filter((one) => typeof one?.id === 'string' && !one.later_run).map(({ id, since }): OverviewRun => ({
+  const named = blocked.filter((one) => typeof one?.id === 'string' && !one.later_run).map(({ id, since }): OverviewRun => ({
     // Without its events a question is as old as its run.
     run: { ...entry, created_at: since ?? entry.created_at, stories: [{ story_id: id, title: '', state: 'blocked' }], role_totals: {}, totals },
     frames: [],
     readAt: Infinity,
   })).filter((run) => questionsIn(run, now).length > 0);
+  const ids = named.map(({ run }) => run.stories[0].story_id);
+  const known = read?.frames.length ? questionsIn(read, now).map(({ story_id }) => story_id) : [];
+  // A question that came after the last event that was read is another one.
+  const last = Date.parse(read?.frames[read.frames.length - 1]?.timestamp ?? '');
+  if (!read || !ids.length || ids.some((id) => !known.includes(id)) || named.some(({ run }) => Date.parse(run.created_at) > last)) return named;
+  return [{ ...read, run: { ...read.run, stories: read.run.stories.filter(({ story_id }) => ids.includes(story_id)) } }];
 }

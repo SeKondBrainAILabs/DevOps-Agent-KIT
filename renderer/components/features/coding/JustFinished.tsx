@@ -19,16 +19,13 @@ function resultOf({ kind, station, visits, change, reason, pr_url }: OverviewSto
   return reason || `failed${station ? ` at ${STATION_NAMES[station]}` : ''}`;
 }
 
-export function JustFinished({ stories, lastSeen, loading, selects, onOpen }: {
+export function JustFinished({ stories, lastSeen, loading, onOpen }: {
   /** All stories. */
   stories: OverviewStory[];
   lastSeen: number | null;
   loading: boolean;
-  /** A click only selects the story for the terminal: that needs no harness. */
-  selects: boolean;
   onOpen: (story: OverviewStory) => void;
 }): React.ReactElement {
-  const off = lastSeen !== null && !selects;
   const ended = stories.filter(isOver).sort((a, b) => (b.since ?? 0) - (a.since ?? 0));
   const empty = lastSeen === null ? 'None of the newest runs has a result yet.' : 'None of the newest runs had a result when last seen.';
   return (
@@ -50,9 +47,8 @@ export function JustFinished({ stories, lastSeen, loading, selects, onOpen }: {
                 data-row={`end ${story.key}`}
                 data-testid={`end-row-${story.story_id}`}
                 aria-label={facts.join(', ')}
-                aria-disabled={off || undefined}
                 title={facts.join('\n')}
-                onClick={() => !off && onOpen(story)}
+                onClick={() => onOpen(story)}
               >
                 <i aria-hidden="true">{sign}</i>
                 <b>{story.story_id}</b>

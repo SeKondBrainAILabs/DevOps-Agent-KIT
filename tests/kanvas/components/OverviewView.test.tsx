@@ -510,16 +510,18 @@ describe('Overview of the Coding tab (KC-S2.1.13)', () => {
   });
 
   it('opens the story view on a click, and Back leads to the same Overview', async () => {
+    const view = () => fireEvent.click(screen.getByText('Open the story view'));
     const { server, unmount } = await open(...busy());
     expect(document.body).toHaveFocus();
     fireEvent.click(card('KC-S1.8.5'));
+    view();
     await pass(100);
     expect(screen.getByTestId('story-run-view')).toHaveTextContent('KC-S1.8.5 · run 20261222T101240-88b2f4');
     expect(screen.queryByTestId('flow-graph')).not.toBeInTheDocument();
     server.calls.length = 0;
     fireEvent.click(screen.getByText('← Overview'));
     expect(cards()).toHaveLength(6); // at once, without a new start
-    expect(card('KC-S1.8.5')).toHaveFocus();
+    expect(screen.getByText('Open the story view')).toHaveFocus();
     expect(server.calls).toEqual([]);
 
     // After that the focus is the user's, also when the graph was away in between.
@@ -539,6 +541,7 @@ describe('Overview of the Coding tab (KC-S2.1.13)', () => {
     // The switch says Overview, so a click on it closes the story view too. The focus stays on the switch.
     const overview = screen.getByRole('button', { name: 'Overview' });
     fireEvent.click(card('KC-S1.3.108'));
+    view();
     await pass(100);
     expect(screen.getByTestId('story-run-view')).toBeInTheDocument();
     expect(overview).toHaveAttribute('aria-pressed', 'true');
@@ -551,22 +554,23 @@ describe('Overview of the Coding tab (KC-S2.1.13)', () => {
     expect(server.calls).toEqual([]);
     unmount();
 
-    // A story at the Plan gate. When the card is gone in the meantime, the focus goes to the graph.
+    // A story at the Plan gate, and one whose card is gone in the meantime: its details are still there.
     const gate = byHand(['KC-S9.2.5'], [
       [9, 'KC-S9.2.5', 'story.story_started'], [8, 'KC-S9.2.5', 'phase.start', { phase: 'PLAN' }],
       [3, 'KC-S9.2.5', 'phase.end', { phase: 'PLAN', next_state: 'awaiting_plan_approval' }],
     ]);
     await open(gate, afterPr('KC-S9.2.6', ...CHANGE, [5, 'story.pr_revised', { number: 1 }, 'revised']));
     fireEvent.click(card('KC-S9.2.5'));
+    view();
     await pass(100);
     expect(screen.getByTestId('story-run-view')).toHaveTextContent('KC-S9.2.5');
     fireEvent.click(screen.getByText('← Overview'));
-    expect(card('KC-S9.2.5')).toHaveFocus();
     fireEvent.click(card('KC-S9.2.6'));
+    view();
     await later(2 * MINUTE);
     fireEvent.click(screen.getByText('← Overview'));
     expect(cards()).toHaveLength(1);
-    expect(screen.getByTestId('flow-graph')).toHaveFocus();
+    expect(screen.getByText('Open the story view')).toHaveFocus();
   });
 
   it('leads to the board where only the board can help', async () => {
@@ -588,6 +592,7 @@ describe('Overview of the Coding tab (KC-S2.1.13)', () => {
     act(() => resized());
     expect(card('KC-S9.3.1')).toHaveAccessibleName('KC-S9.3.1, Queue, Approve run');
     fireEvent.click(card('KC-S9.3.1'));
+    fireEvent.click(within(screen.getByTestId('overview-detail')).getByText('Decide on the board'));
     await pass(100);
     expect(screen.getByTestId(`run-proposal-${held.id}`)).toBeInTheDocument();
 
@@ -639,7 +644,8 @@ describe('Overview of the Coding tab (KC-S2.1.13)', () => {
     expect(text('overview-second')).toMatch(/^5 of 5 places were in use/);
     expect(screen.getByTestId('overview-offline')).toHaveTextContent('from 3.');
     fireEvent.click(card('KC-S1.8.5'));
-    expect(card('KC-S1.8.5')).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(screen.getByText('Open the story view'));
+    expect(screen.getByText('Open the story view')).toHaveAttribute('aria-disabled', 'true');
     expect(screen.queryByTestId('story-run-view')).not.toBeInTheDocument();
     size = { width: 1070, height: 400 };
     act(() => resized());
@@ -656,7 +662,7 @@ describe('Overview of the Coding tab (KC-S2.1.13)', () => {
     await pass(100);
     expect(screen.queryByTestId('overview-offline')).not.toBeInTheDocument();
     expect(text('overview-headline')).toContain('at work');
-    expect(card('KC-S1.8.5')).not.toHaveAttribute('aria-disabled');
+    expect(screen.getByText('Open the story view')).not.toHaveAttribute('aria-disabled');
     unmount();
 
     // The places stay from the first failed call on, whichever that is: here the state of the harness is asked
@@ -680,6 +686,7 @@ describe('Overview of the Coding tab (KC-S2.1.13)', () => {
     render(<CodingView />);
     await pass(100);
     fireEvent.click(cards()[0]);
+    fireEvent.click(screen.getByText('Open the story view'));
     other.cluster = { ...CLUSTER, scheduling: { open_stories: { used: 4, limit: 5 } } };
     await pass(31 * SECOND);
     other.down = true;

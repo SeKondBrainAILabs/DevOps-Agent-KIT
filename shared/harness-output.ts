@@ -57,9 +57,10 @@ export interface Journal {
 }
 
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
-const nameAt = (visit: OverviewVisit) => (visit.station ? STATION_NAMES[visit.station] : cleanText(visit.rawState ?? 'unknown state'));
+export const nameAt = (visit: OverviewVisit) => (visit.station ? STATION_NAMES[visit.station] : cleanText(visit.rawState ?? 'unknown state'));
 
-function markOf(story: OverviewStory, visit: OverviewVisit): VisitMark {
+/** How a visit ended, or that the story is still there. */
+export function markOf(story: OverviewStory, visit: OverviewVisit): VisitMark {
   if (visit === story.visits[story.visits.length - 1]) {
     if (story.ask) return 'you';
     if (visit.to === null) return story.kind === 'work' ? 'now' : 'still';

@@ -25,8 +25,8 @@ interface Log {
   last: ReadonlyMap<string, number>;
 }
 
-/** The lines of all runs. Two of the same moment stand in the order of their runs, the oldest run first, and in that of its events. */
-function logOf(runs: OverviewRun[], at: number): Log {
+/** The lines of all runs, or in them of the story `only`. Two of the same moment stand in the order of their runs, the oldest run first, and in that of its events. */
+function logOf(runs: OverviewRun[], at: number, only?: string): Log {
   const read = [...runs].reverse().flatMap(({ run, frames }) => {
     try {
       const stories = run.stories.filter((story) => typeof story?.story_id === 'string');
@@ -44,9 +44,10 @@ function logOf(runs: OverviewRun[], at: number): Log {
     const again = line.story_id === null ? mine.some((id) => twice.has(id)) : twice.has(line.story_id);
     return { ...line, key: `${line.run_id} ${line.event_id}`, from: again && start ? `from ${clock(start)}` : '' };
   })).sort((a, b) => a.at - b.at);
+  const told = only === undefined ? all : all.filter(({ story_id }) => story_id === only);
   return {
-    lines: all.slice(-MOST),
-    left: Math.max(0, all.length - MOST),
+    lines: told.slice(-MOST),
+    left: Math.max(0, told.length - MOST),
     last: new Map(all.map((line) => [`${line.run_id}/${line.story_id ?? ''}`, line.at])),
   };
 }
@@ -81,18 +82,20 @@ function Quiet({ story: { story_id, station }, from, since, time }: {
   );
 }
 
-export function OverviewLog({ runs, at, stories, usual, lastSeen, loading }: {
+export function OverviewLog({ runs, at, stories, only, usual, lastSeen, loading }: {
   runs: OverviewRun[];
   /** The time of the state on screen. */
   at: number;
   /** All stories. */
   stories: OverviewStory[];
+  /** The story whose lines alone are shown; `runs` is then its run. */
+  only: OverviewStory | null;
   usual: UsualOf;
   /** Set while the harness does not answer: nothing counts then. */
   lastSeen: number | null;
   loading: boolean;
 }): React.ReactElement {
-  const now = useMemo(() => logOf(runs, at), [runs, at]);
+  const now = useMemo(() => logOf(runs, at, only?.story_id), [runs, at, only?.story_id]);
   /** What the user looks at instead of the newest lines: the log as it was when he scrolled up. So nothing can move under his eyes. */
   const [held, setHeld] = useState<Log | null>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -121,16 +124,18 @@ export function OverviewLog({ runs, at, stories, usual, lastSeen, loading }: {
   };
 
   const offline = lastSeen !== null;
-  const work = stories.filter(({ kind }) => kind === 'work');
+  const work = stories.filter(({ key, kind }) => kind === 'work' && (!only || key === only.key));
   const [silent] = work.map((story) => ({
     story, since: Math.max(now.last.get(story.key) ?? 0, now.last.get(`${story.run_id}/`) ?? 0),
   })).filter(({ since }) => since > 0).sort((a, b) => a.since - b.since);
-  let foot: React.ReactNode = 'No story is at work.';
+  const whose = only ? [only.story_id, runs[0].frames.length > 0 && attemptOf(only, stories)].filter(Boolean).join(' ') : 'all stories';
+  let foot: React.ReactNode = only ? `${only.story_id} is not at work.` : 'No story is at work.';
   if (loading) foot = null;
   else if (offline) foot = 'No new line can come in while the harness does not answer.';
+  else if (only && !stories.some(({ key }) => key === only.key)) foot = 'The Overview does not follow it any more.';
   else if (silent) foot = <Quiet {...silent} from={attemptOf(silent.story, stories)} time={usualAt(silent.story, usual)?.silence} />;
-  else if (work.length) foot = 'No story at work has a line yet.';
-  const empty = offline ? 'There was no line when last seen.' : 'There is no line yet.';
+  else if (work.length) foot = only ? `No line of ${only.story_id} is here.` : 'No story at work has a line yet.';
+  const empty = only ? 'No line of it is here.' : offline ? 'There was no line when last seen.' : 'There is no line yet.';
   return (
     <section className="ov-box ov-log" aria-label="Live log" data-testid="overview-log">
       <div className="ov-tabs">
@@ -147,7 +152,7 @@ export function OverviewLog({ runs, at, stories, usual, lastSeen, loading }: {
           >
             Go to the newest{fresh > 0 && `, ${fresh} new`}
           </button>
-        ) : <span className="ov-small">all stories</span>}
+        ) : <span className="ov-small">{only && 'only '}{whose}</span>}
       </div>
       {/* New lines are not read aloud: the headline speaks when a story moves. */}
       <div
@@ -155,7 +160,7 @@ export function OverviewLog({ runs, at, stories, usual, lastSeen, loading }: {
         className="ov-said selectable"
         role="log"
         aria-live="off"
-        aria-label="Lines of all stories"
+        aria-label={`Lines of ${whose}`}
         tabIndex={0}
         onScroll={scrolled}
         data-testid="overview-log-lines"
