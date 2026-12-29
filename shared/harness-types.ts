@@ -39,6 +39,8 @@ export interface HarnessRunSummary {
   repos?: string[];
   /** From a newer harness: the blocked stories, since when, and the newest later run with the same story that was not cancelled. */
   blocked?: { id: string; since: string | null; later_run: string | null }[];
+  /** From a newer harness: the time of the run's last event, null when it has none. */
+  last_event_at?: string | null;
 }
 
 export interface HarnessStorySummary {
