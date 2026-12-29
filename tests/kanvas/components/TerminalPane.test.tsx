@@ -185,8 +185,9 @@ describe('Terminal of the Coding tab (KC-S2.1.15)', () => {
     expect(resized).toEqual([]);
     expect(screen.getByTestId('flow-graph')).toBeInTheDocument();
 
-    // With the terminal closed a card opens the story view, and then there is no button for the terminal.
+    // While the story view is open there is no button for the terminal.
     fireEvent.click(card('KC-S1.8.5'));
+    fireEvent.click(screen.getByText('Open the story view'));
     await pass(100);
     expect(screen.getByTestId('story-run-view')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Terminal' })).not.toBeInTheDocument();
@@ -211,7 +212,7 @@ describe('Terminal of the Coding tab (KC-S2.1.15)', () => {
     expect(screen.queryByTestId('story-run-view')).not.toBeInTheDocument();
     expect(log()).toHaveAccessibleName('Journal of KC-S1.8.5, Coder, round 2 of the change');
     expect(within(pane()).getByRole('status')).toHaveTextContent('The terminal shows KC-S1.8.5');
-    expect(card('KC-S1.8.5')).toHaveFocus();
+    expect(screen.getByRole('region', { name: 'Details of KC-S1.8.5' })).toHaveFocus();
     fireEvent.click(card('KC-S4.3.2'));
     expect(stories()).toEqual(['KC-S4.3.2 waits', 'KC-S9.1.1 needs you', 'KC-S1.3.108 QA', 'KC-S1.3.107 Review', 'KC-S4.1.3 Test writer', 'KC-S1.8.5 Coder']);
     expect(pressed(/^Stories$/)).toEqual(['KC-S4.3.2 waits']);

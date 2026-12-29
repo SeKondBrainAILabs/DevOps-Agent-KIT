@@ -121,6 +121,14 @@ export function onGraph(stories: OverviewStory[], at: number): OverviewStory[] {
     .sort(byUrgency(at));
 }
 
+/** The lines that a story has taken so far. The ways back are not among them: they say what did not pass. */
+function wayOf({ visits }: OverviewStory): Set<string> {
+  return new Set(visits.flatMap(({ station: to }, i) => {
+    const from = i ? visits[i - 1].station : 'queue';
+    return from === 'planner' && to === 'tests' ? ['planner-gate', 'gate-tests'] : [`${from}-${to}`];
+  }));
+}
+
 /**
  * All lines, with the tone of the last one that each story took. A story that is started again with its plan goes from
  * Set up to the Test writer: that way has no line.
@@ -211,17 +219,15 @@ interface FlowGraphProps {
   /** The alias each role is set to now. */
   engines: OverviewInput['engines'];
   usual: UsualOf;
-  /** Set while the harness does not answer: nothing moves, counts or opens then. */
+  /** Set while the harness does not answer: nothing moves or counts then, and the board does not open. */
   lastSeen: number | null;
-  /** A click on a card only selects its story, for the terminal: that needs no harness. */
-  selects: boolean;
-  /** The key of the story whose card gets the focus at the start; empty once that is done. */
-  focus: React.MutableRefObject<string | null>;
+  /** The story whose details are open. Its way is green; without one that of the only story at work. */
+  picked: OverviewStory | null;
   onOpen: (story: OverviewStory) => void;
   onBoard: () => void;
 }
 
-export function FlowGraph({ stories, engines, usual, lastSeen, selects, focus, onOpen, onBoard }: FlowGraphProps): React.ReactElement {
+export function FlowGraph({ stories, engines, usual, lastSeen, picked, onOpen, onBoard }: FlowGraphProps): React.ReactElement {
   const frame = useRef<HTMLElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
   useLayoutEffect(() => {
@@ -237,14 +243,6 @@ export function FlowGraph({ stories, engines, usual, lastSeen, selects, focus, o
     watch.observe(el);
     return () => watch.disconnect();
   }, []);
-  const measured = size.width > 0;
-  useEffect(() => {
-    if (!measured || focus.current === null) return;
-    const cards = frame.current!.querySelectorAll<HTMLElement>('[data-key]');
-    ([...cards].find((card) => card.dataset.key === focus.current) ?? frame.current!).focus();
-    // Only once, when the graph comes back: later the focus is the user's.
-    focus.current = null;
-  }, [measured]);
 
   const offline = lastSeen !== null;
   const at = (key: Station) => stories.filter((s) => s.station === key);
@@ -259,6 +257,9 @@ export function FlowGraph({ stories, engines, usual, lastSeen, selects, focus, o
   const { stations, halo, machines } = layout;
   /** A card narrower than this has no room for the id and a long time in one line. */
   const roomy = layout.size === 'big' ? 128 : 114;
+  const work = stories.filter(({ kind }) => kind === 'work');
+  const shown = picked ?? (work.length === 1 ? work[0] : null);
+  const way = shown && wayOf(shown);
   return (
     <section ref={frame} className={`ov-flow ${layout.size}`} style={{ overflowX, overflowY }} aria-label="Flow of all stories" tabIndex={-1} data-testid="flow-graph">
       <div className="ov-canvas" style={{ width: layout.width, height: layout.height }}>
@@ -267,7 +268,7 @@ export function FlowGraph({ stories, engines, usual, lastSeen, selects, focus, o
             <path
               key={`${from}-${to}`}
               data-line={`${from}-${to}`}
-              className={`${loop ? 'loop' : ''} ${tone ?? ''} ${tone && !['you', 'held'].includes(tone) && !offline ? 'moving' : ''}`}
+              className={`${loop ? 'loop' : way?.has(`${from}-${to}`) ? 'way' : ''} ${tone ?? ''} ${tone && !['you', 'held'].includes(tone) && !offline ? 'moving' : ''}`}
               d={curve(stations[from], stations[to], layout.size === 'big' ? bow * 1.3 : bow, halo + 4)}
             />
           ))}
@@ -309,14 +310,14 @@ export function FlowGraph({ stories, engines, usual, lastSeen, selects, focus, o
                 <button
                   key={story.key}
                   type="button"
-                  data-key={story.key}
+                  data-row={`card ${story.key}`}
                   data-testid={`flow-card-${story.story_id}`}
                   className={`ov-card ${kind}`}
                   style={{ left: box.x, top: box.y, width: box.width, height: box.height }}
                   aria-label={words.filter(Boolean).join(', ')}
-                  aria-disabled={(offline && !selects) || undefined}
+                  aria-pressed={story.key === picked?.key}
                   title={facts.filter(Boolean).join('\n')}
-                  onClick={() => (selects || !offline) && onOpen(story)}
+                  onClick={() => onOpen(story)}
                 >
                   <b>{story.story_id.replace(/^[A-Z]+-/, '')}</b>
                   {ENDS[kind] ? (

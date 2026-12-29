@@ -451,6 +451,7 @@ describe('Kemory drawer of the Overview (KC-S2.1.24)', () => {
     expect(drawers()).toEqual(['kemory']);
     await press(screen.getByRole('button', { name: 'Terminal' }));
     await press(screen.getByTestId('flow-card-KC-S9.14.1'));
+    await press(screen.getByText('Open the story view'));
     await press(screen.getByRole('button', { name: '← Overview' }));
     expect(drawers()).toEqual([]);
     await press();

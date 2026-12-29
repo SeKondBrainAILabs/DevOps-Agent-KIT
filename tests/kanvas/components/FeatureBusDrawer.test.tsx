@@ -206,9 +206,12 @@ describe('FeatureBus drawer of the Overview (KC-S2.1.22)', () => {
       expect(button()).toHaveFocus();
       expect(button()).toHaveAttribute('aria-pressed', 'false');
     }
-    // The story view closes it for good, also from the column, which can be clicked beside it in a narrow window.
+    // The details and the story view close it for good, also from the column, which can be clicked beside it in a narrow window.
     await press();
     await press(screen.getByTestId('flow-card-KC-S9.4.1'));
+    expect(screen.queryByTestId('feature-bus')).toBeNull();
+    await press();
+    await press(screen.getByText('Open the story view'));
     expect(screen.queryByRole('button', { name: 'FeatureBus' })).toBeNull();
     await press(screen.getByRole('button', { name: '← Overview' }));
     expect(screen.queryByTestId('feature-bus')).toBeNull();
@@ -441,8 +444,8 @@ describe('FeatureBus drawer of the Overview (KC-S2.1.22)', () => {
     await press();
     const chosen = () => within(screen.getByTestId('terminal')).getAllByRole('button', { pressed: true })[0].textContent;
     expect([chosen(), title()]).toEqual([expect.stringMatching(/^KC-S9\.13\.1/), '4 events today']);
-    // A click on a card still chooses the story of the terminal.
-    await press(screen.getByTestId('flow-card-KC-S9.13.2'));
+    // The terminal's own button for a story leaves it open.
+    await press(within(screen.getByTestId('terminal')).getByRole('button', { name: /^KC-S9\.13\.2/ }));
     expect([chosen(), title()]).toEqual([expect.stringMatching(/^KC-S9\.13\.2/), '4 events today']);
     // Escape closes only the drawer, also when the focus is in the terminal, and no one else hears of it.
     const heard = jest.fn();

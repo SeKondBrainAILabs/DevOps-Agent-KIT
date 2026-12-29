@@ -420,6 +420,7 @@ describe('Choices in the FeatureBus drawer (KC-S2.1.23)', () => {
     await press();
     await choose('KC-S9.9.1');
     await press(screen.getByTestId('flow-card-KC-S9.9.1'));
+    await press(screen.getByText('Open the story view'));
     await press(screen.getByRole('button', { name: '← Overview' }));
     expect(screen.queryByTestId('feature-bus')).toBeNull();
     await press();

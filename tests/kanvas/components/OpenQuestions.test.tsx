@@ -126,6 +126,7 @@ describe('Open questions on the Overview (KC-S2.1.19)', () => {
     expect(text('terminal-log')).toMatch(/waits for your answer: Review is blocked/);
     fireEvent.click(terminal);
     fireEvent.click(card('KC-S1.2.2.7')!);
+    fireEvent.click(screen.getByText('Open the story view'));
     await pass(SECOND);
     expect(screen.getByTestId('story-run-view')).toHaveTextContent('QA passed, but the Reviewer still blocks after 5 review rejections');
   });

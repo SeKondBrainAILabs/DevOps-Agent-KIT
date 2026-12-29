@@ -116,7 +116,7 @@ export function useOpenQuestions({ status, list, runs, lastSeen }: HarnessLive, 
   return useMemo(() => ({
     asked: entries.flatMap((entry): OverviewRun[] => {
       if (followed.has(entry.run_id)) return [];
-      if (Array.isArray(entry.blocked)) return askedInList(entry, now);
+      if (Array.isArray(entry.blocked)) return askedInList(entry, now, known.get(keyOf(entry)));
       const run = known.get(keyOf(entry));
       const open = run && withOpenOnly(run, list, storiesOf, now);
       return open?.run.stories.length ? [open] : [];
