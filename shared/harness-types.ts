@@ -54,6 +54,8 @@ export interface HarnessStorySummary {
   commits?: string[];
   pr_url?: string | null;
   questions?: string[];
+  /** From a newer harness: for each question at most three answers to choose from, the recommended one first. They can come later than the question. */
+  suggested_answers?: { label: string; answer: string }[][];
   reason?: string;
   tokens?: HarnessUsage & { by_role?: Record<string, HarnessUsage> };
 }

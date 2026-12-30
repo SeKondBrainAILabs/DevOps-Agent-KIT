@@ -64,6 +64,7 @@ export function StoryRunView({
   }, [api, runId, storyId]);
 
   const state = story?.state ?? 'queued';
+  const questions = Array.isArray(story?.questions) ? story.questions.filter((question) => typeof question === 'string') : [];
   return (
     <div className="p-5 space-y-4" data-testid="story-run-view">
       <div className="flex items-start justify-between gap-4">
@@ -99,9 +100,12 @@ export function StoryRunView({
           }
         />
       )}
-      {state === 'blocked' && (story?.questions?.length ?? 0) > 0 && (
+      {state === 'blocked' && questions.length > 0 && (
         <QuestionCard
-          questions={story!.questions!}
+          // Other questions begin with empty fields.
+          key={JSON.stringify([runId, storyId, questions])}
+          questions={questions}
+          suggested={story?.suggested_answers}
           busy={busy}
           onAnswer={(text) => act('Answers sent; the story is re-queued', () => api.answer(runId, storyId, text))}
         />

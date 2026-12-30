@@ -775,3 +775,47 @@
   font-weight: 600;
   color: var(--ov-green-text);
 }
+
+/* The suggested answers to a question of a blocked story (KC-S2.1.26). The story view is white in both themes. */
+
+.suggested-answers {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.suggested-answers p {
+  color: var(--ov-soft, rgba(0, 0, 0, 0.62));
+}
+.suggested-answers button {
+  padding: 7px 12px;
+  border: 2px solid var(--c-line);
+  border-radius: var(--r-md);
+  background: var(--c-white);
+  color: var(--c-black);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.suggested-answers button:hover {
+  background: var(--c-paper);
+}
+.suggested-answers button[aria-pressed='true'] {
+  border-color: var(--c-black);
+}
+.suggested-answers button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.suggested-answers button > :last-child {
+  display: block;
+  white-space: pre-line;
+}
+/* A whole answer can be read and changed in the field. */
+.suggested-answers + textarea {
+  field-sizing: content;
+  height: auto;
+  min-height: 64px;
+  max-height: 240px;
+}
