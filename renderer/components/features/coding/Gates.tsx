@@ -110,23 +110,15 @@ type Suggested = HarnessStory['suggested_answers'];
 function usable(suggested: Suggested, count: number): { label: string; answer: string; recommended: boolean }[][] {
   // With another number of lists it is not known which question each belongs to.
   if (!Array.isArray(suggested) || suggested.length !== count) return [];
-  return suggested.map((list) => {
-    const arr = Array.isArray(list) ? list : [];
-    const valid: { label: string; answer: string; recommended: boolean }[] = [];
-    // Iterate over original list with index to track if first answer is valid
-    for (let origIdx = 0; origIdx < Math.min(arr.length, MAX_SUGGESTIONS); origIdx++) {
-      const one = arr[origIdx];
-      const answer = typeof one?.answer === 'string' ? one.answer.trim() : '';
-      if (!answer || cleanText(answer, answer.length) !== answer) continue;
-      const label = cleanWord(one.label);
-      // The label can be the beginning of the answer, cut anywhere or after a word, which need not stand there twice.
-      const rest = answer.startsWith(label.replace(/\u2026$/, '')) ? answer.slice(label.length) : null;
-      const twice = rest !== null && (label.endsWith('\u2026') || !/^\w/.test(rest));
-      // Only mark as recommended if this is the original first answer (decided detail 7)
-      valid.push({ label: twice ? '' : label, answer, recommended: origIdx === 0 });
-    }
-    return valid;
-  });
+  return suggested.map((list) => (Array.isArray(list) ? list : []).slice(0, MAX_SUGGESTIONS).flatMap((one, n) => {
+    const answer = typeof one?.answer === 'string' ? one.answer.trim() : '';
+    if (!answer || cleanText(answer, answer.length) !== answer) return [];
+    const label = cleanWord(one.label);
+    // The label can be the beginning of the answer, cut anywhere or after a word, which need not stand there twice.
+    const rest = answer.startsWith(label.replace(/\u2026$/, '')) ? answer.slice(label.length) : null;
+    const twice = rest !== null && (label.endsWith('\u2026') || !/^\w/.test(rest));
+    return [{ label: twice ? '' : label, answer, recommended: n === 0 }];
+  }));
 }
 
 /**
