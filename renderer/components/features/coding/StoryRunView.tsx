@@ -102,8 +102,8 @@ export function StoryRunView({
       )}
       {state === 'blocked' && questions.length > 0 && (
         <QuestionCard
-          // Other questions begin with empty fields.
-          key={JSON.stringify([runId, storyId, questions])}
+          // Reset when run or story changes, but not when questions change (handled by useEffect in QuestionCard)
+          key={`${runId}-${storyId}`}
           questions={questions}
           suggested={story?.suggested_answers}
           busy={busy}
