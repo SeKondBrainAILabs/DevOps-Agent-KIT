@@ -4,8 +4,11 @@
  */
 
 import React, { useState } from 'react';
+import { cleanText, cleanWord } from '../../../../shared/harness-clean';
+import type { HarnessStory } from '../../../../shared/harness-types';
 
 export const MAX_QUESTIONS = 3;
+const MAX_SUGGESTIONS = 3;
 
 interface PlannedFile { path: string; action?: string; why?: string }
 interface PlannedTest { ac?: string; file?: string; kind?: string }
@@ -98,18 +101,58 @@ export function PlanApproval({
   );
 }
 
-/** A blocked story's questions (up to three) with one answer box each; submits one harness_answer. */
+type Suggested = HarnessStory['suggested_answers'];
+
+/**
+ * The suggested answers to each of `count` questions, without what no one can read (KC-S2.1.26). What is sent is what the user
+ * has read, so an answer that may not be drawn as it is, as one with a secret or a local path, is left out and not changed.
+ */
+function usable(suggested: Suggested, count: number): { label: string; answer: string; recommended: boolean }[][] {
+  // With another number of lists it is not known which question each belongs to.
+  if (!Array.isArray(suggested) || suggested.length !== count) return [];
+  return suggested.map((list) => (Array.isArray(list) ? list : []).slice(0, MAX_SUGGESTIONS).flatMap((one, n) => {
+    const answer = typeof one?.answer === 'string' ? one.answer.trim() : '';
+    if (!answer || cleanText(answer, answer.length) !== answer) return [];
+    const label = cleanWord(one.label);
+    // The label can be the beginning of the answer, cut anywhere or after a word, which need not stand there twice.
+    const rest = answer.startsWith(label.replace(/\u2026$/, '')) ? answer.slice(label.length) : null;
+    const twice = rest !== null && (label.endsWith('\u2026') || !/^\w/.test(rest));
+    return [{ label: twice ? '' : label, answer, recommended: n === 0 }];
+  }));
+}
+
+/**
+ * A blocked story's questions (up to three) with one answer box each; submits one harness_answer. A press on a suggested answer
+ * puts it into the box and sends nothing. It never takes the place of the user's own text.
+ */
 export function QuestionCard({
   questions,
+  suggested,
   busy,
   onAnswer,
 }: {
   questions: string[];
+  suggested?: Suggested;
   busy?: boolean;
   onAnswer: (text: string) => void;
 }): React.ReactElement {
   const shown = questions.slice(0, MAX_QUESTIONS);
   const [answers, setAnswers] = useState<string[]>(() => shown.map(() => ''));
+  /** The question whose field kept the user's own text at the last press. */
+  const [kept, setKept] = useState<number | null>(null);
+  /** The answer that was last taken for each question, which is no text of the user's own when other ones come in its place. */
+  const [took, setTook] = useState<Record<number, string>>({});
+  const suggestions = usable(suggested, questions.length);
+  const write = (i: number, text: string) => {
+    setAnswers((prev) => prev.map((a, j) => (j === i ? text : a)));
+    setKept(null);
+  };
+  const take = (i: number, answer: string) => {
+    const own = answers[i].trim() && answers[i] !== took[i] && !suggestions[i].some((one) => one.answer === answers[i]);
+    if (own) return setKept(i);
+    write(i, answer);
+    setTook((prev) => ({ ...prev, [i]: answer }));
+  };
   const ready = shown.length > 0 && answers.every((a) => a.trim());
   const submit = () => {
     const text = shown
@@ -124,11 +167,26 @@ export function QuestionCard({
         {shown.map((q, i) => (
           <li key={i}>
             <label className="text-sm font-medium" htmlFor={`harness-answer-${i}`}>{i + 1}. {q}</label>
+            {suggestions[i]?.length > 0 && (
+              <div className="suggested-answers">
+                <p>Suggested answers. A press fills the field and sends nothing.</p>
+                {suggestions[i].map(({ label, answer, recommended }, n) => (
+                  <button key={n} type="button" aria-pressed={answers[i] === answer} disabled={busy} onClick={() => take(i, answer)}>
+                    <span className="sr-only">Suggested answer to question {i + 1}: </span>
+                    {label && <><b>{label}</b> </>}
+                    {recommended && <><span className="badge">Recommended</span> </>}
+                    {answers[i] === answer && <span className="badge" aria-hidden="true">Taken</span>}
+                    <span>{answer}</span>
+                  </button>
+                ))}
+                <p role="status">{kept === i && 'Your own text stays. Empty the field to take a suggested answer.'}</p>
+              </div>
+            )}
             <textarea
               id={`harness-answer-${i}`}
               className="input mt-1 h-16"
               value={answers[i]}
-              onChange={(e) => setAnswers((prev) => prev.map((a, j) => (j === i ? e.target.value : a)))}
+              onChange={(e) => write(i, e.target.value)}
             />
           </li>
         ))}
